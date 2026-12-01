@@ -1584,6 +1584,13 @@ RC.encounterAddPhases = {
         -- until changed (nil = what ships: AutoSets.DEFAULTS). What each
         -- set / item is for is in gearManager.settings.menuScope*.
         gearAutoSets = { enabled = false, rules = {} },
+        -- lazy mode (Readycheck_Gear/Manager/GM_Lazy.lua): one boss set and
+        -- one trash set for any raid. Empty until something is chosen:
+        -- use = the switch (nil = off), bossSet / trashSet = set names,
+        -- picked = { [raid name] = { mode = "lazy" | "pages" | "off", at } },
+        -- the answer given at each raid's door; ask and announce are nil
+        -- until changed (nil = what ships: LazyGear.DEFAULTS).
+        gearLazy = {},
         -- the after-boss gear set picker: where it sits (x, y from screen
         -- centre) and how big its buttons are (buttonWidth, rowHeight);
         -- empty until it is moved or resized

@@ -428,6 +428,9 @@ end
 SLASH_READYCHECK1 = "/rc"
 SLASH_READYCHECK2 = "/wr"
 SLASH_READYCHECK3 = "/warriorreminder"
+-- the standalone gear manager's command: a macro written with it keeps
+-- working here (it sleeps while Readycheck is on, so the command is free)
+SLASH_READYCHECK4 = "/zgm"
 
 SLASH_READYCHECKCC1 = "/cc"
 SlashCmdList["READYCHECKCC"] = function()

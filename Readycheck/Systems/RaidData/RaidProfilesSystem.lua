@@ -1168,6 +1168,20 @@ local function InitializeRaidProfiles()
         return n
     end
 
+    -- How many of a raid's profiles have anything set up. Lazy mode asks at
+    -- the door of a raid with one or more, and runs without asking in a
+    -- raid with none (Readycheck_Gear/Manager/GM_Lazy.lua).
+    function RC:CountMadeRaidProfiles(raidName)
+        local structure = RC.db and RC.db.raidProfiles and RC.db.raidProfiles[raidName]
+        local n = 0
+        if structure and type(structure.profiles) == "table" then
+            for _, profileData in pairs(structure.profiles) do
+                if CountConfiguredBosses(profileData) > 0 then n = n + 1 end
+            end
+        end
+        return n
+    end
+
     -- Row card paint: rest = ui.elementBackground + 1px black; hover =
     -- buttons.hoverBackground; the profile already in use = green fill,
     -- a 3px muted-green bar down the left edge and a matching ring.
@@ -1264,7 +1278,10 @@ local function InitializeRaidProfiles()
 
     function RC:ShowRaidProfilePicker(raidName)
         local count, names = CountProfiles(raidName)
-        if count <= 1 then return end
+        -- lazy mode's row, where it is offered at this raid's door: one more
+        -- way to run the raid, listed under its profiles (GM_Lazy.lua)
+        local lazy = RC.LazyGear and RC.LazyGear.PickerRow and RC.LazyGear.PickerRow(raidName) or nil
+        if count < 1 or (count == 1 and not lazy) then return end
 
         local frame = BuildPickerFrame()
 
@@ -1281,6 +1298,9 @@ local function InitializeRaidProfiles()
         frame.title:SetText(RCL["Raid Profile Picker"])
         frame.raidIcon:SetTexture(iconPath)
         frame.subtitle:SetText(raidName)
+        frame.hint:SetText(lazy and RCL["Click a profile for its boss gear, or Lazy mode"]
+            or RCL["Click a profile to use it for this run"])
+        frame.raidName, frame.profileCount, frame.lazyRow = raidName, count, lazy ~= nil
 
         -- One click on a row is the whole interaction: it switches the
         -- profile and closes the picker.
@@ -1293,7 +1313,9 @@ local function InitializeRaidProfiles()
 
         local y = 0
         for i, profileName in ipairs(names) do
-            local isActive = (profileName == activeName)
+            -- (green = what the raid's gear runs on: lazy mode's row when that is it)
+            local isCurrent = (profileName == activeName)
+            local isActive = isCurrent and not (lazy and lazy.active)
             local nBosses = CountConfiguredBosses(structure.profiles[profileName])
             local subText
             if nBosses == 1 then
@@ -1301,7 +1323,7 @@ local function InitializeRaidProfiles()
             else
                 subText = string.format(RCL["%d bosses configured"], nBosses)
             end
-            if isActive then
+            if isCurrent then
                 subText = subText .. RCL[" \194\183 current"]
             end
             local btn = BuildProfileButton(frame, i, profileName, isActive, function()
@@ -1314,6 +1336,16 @@ local function InitializeRaidProfiles()
             y = y - (PICKER_ROW_H + PICKER_ROW_GAP)
             table.insert(frame.buttons, btn)
         end
+        if lazy then
+            local btn = BuildProfileButton(frame, #names + 1, lazy.name, lazy.active, function()
+                lazy.onClick()
+                frame.ClosePicker()
+            end, lazy.icon or iconPath, lazy.sub)
+            btn.profileName = nil
+            btn:SetPoint("TOPLEFT", frame.body, "TOPLEFT", 0, y)
+            btn:SetPoint("TOPRIGHT", frame.body, "TOPRIGHT", 0, y)
+            table.insert(frame.buttons, btn)
+        end
         RepaintRows()
 
         frame.onUse = function()
@@ -1323,10 +1355,12 @@ local function InitializeRaidProfiles()
                 -- so it must always switch our own active profile.
                 RC:SetActiveRaidProfile(raidName, chosen, true)
             end
+            -- (a profile was clicked, not lazy mode: this raid's gear is the boss pages')
+            if lazy then lazy.onProfile() end
             frame.ClosePicker()
         end
 
-        local N = #names
+        local N = #frame.buttons
         local bodyContentHeight = math.max(PICKER_ROW_H, N * (PICKER_ROW_H + PICKER_ROW_GAP) - PICKER_ROW_GAP)
         frame.body:SetHeight(bodyContentHeight)
         -- 30px title bar + 10 gap + header + 10 gap above the rows, 6 +

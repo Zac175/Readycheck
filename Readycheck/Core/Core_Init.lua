@@ -86,6 +86,9 @@ function RC:Initialize()
         end
     end
 
+    -- gear settings from the standalone gear manager, when it ran last (PM_Handoff)
+    if self.HandoffTake then self:HandoffTake(charKey) end
+
     self.db = ReadycheckDB.characters[charKey]
 
     self.db.enabled = true

@@ -216,6 +216,7 @@ RC.SETTINGS = {
     { key = "consumeRemindGlow", cat = "consumablesHelper", label = RCL["Raid consume reminder glow"] },
     { key = "consumeRemind", cat = "consumablesHelper", label = RCL["Raid consume reminders"] },
     { key = "gearAutoSets", cat = "gearManager", label = RCL["Gear by spec and stance"] },
+    { key = "gearLazy", cat = "gearManager", label = RCL["Lazy mode (boss and trash sets)"] },
 }
 
 -- Settings that deliberately never export or sync, with the reason. Listed
@@ -630,6 +631,12 @@ RC.SETTING_FIELD_LABELS = RC.SETTING_FIELD_LABELS or {
     ["gearAutoSets.delay"]       = RCL["Wait before an automatic swap"],
     ["gearAutoSets.atLogin"]     = RCL["Apply the rules at login"],
     ["gearAutoSets.announce"]    = RCL["Say automatic swaps in chat"],
+    ["gearLazy.use"]             = RCL["Lazy mode: on"],
+    ["gearLazy.bossSet"]         = RCL["Lazy mode: the boss set"],
+    ["gearLazy.trashSet"]        = RCL["Lazy mode: the trash set"],
+    ["gearLazy.ask"]             = RCL["Lazy mode: offered in the raid profile picker"],
+    ["gearLazy.announce"]        = RCL["Lazy mode: say its swaps in chat"],
+    ["gearLazy.picked"]          = RCL["Lazy mode: what was picked for each raid"],
     -- Gear swap retries
     ["gearSwapRetry.attempts"] = RCL["Retry attempts"],
     ["gearSwapRetry.interval"] = RCL["Retry interval (seconds)"],
@@ -1024,6 +1031,7 @@ RC.SETTING_GROUP_OVERRIDES = RC.SETTING_GROUP_OVERRIDES or {
     ["gearSwapRetry.*"]                  = "settings",
     -- the automatic set rules are behaviour too (the sets they name are data of their own)
     ["gearAutoSets.*"]                   = "settings",
+    ["gearLazy.*"]                       = "settings",
     -- directions of growth for list frames read as layout to players
     ["raidBuffTracker.growDown"]         = "appearance",
     ["bossDebuffTracker.growDown"]       = "appearance",

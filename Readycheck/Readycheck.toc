@@ -1,13 +1,13 @@
 ## Interface: 11509, 20506, 16001
-## Title: |cffd6a640Readycheck|r |cff999999v5.0.15|r
+## Title: |cffd6a640Readycheck|r |cff999999v5.0.16|r
 ## Notes: The Complete Character Toolkit - reminders, consumables, gear, trinket swaps, TTK modeling and more
 ## Author: Zac
-## Version: 5.0.15
+## Version: 5.0.16
 ## IconTexture: Interface\AddOns\Readycheck\Media\Checkmark
 ## SavedVariables: ReadycheckDB, WarriorReminderDB
 ## X-Category: Combat
 ## X-Curse-Project-ID: 1359976
-## OptionalDeps: LibSharedMedia-3.0, ElvUI
+## OptionalDeps: LibSharedMedia-3.0, ElvUI, ZacGearManager
 
 # WoW Forever: the old API names, put back where that client removed them (nothing on Era)
 Core\Core_Forever.lua
@@ -67,6 +67,7 @@ Core\Profile\PM_Cleanup.lua
 # and the exportable key list that PM_Export consumes.
 Core\Profile\PM_Registry.lua
 Core\Profile\PM_Export.lua
+Core\Profile\PM_Handoff.lua
 
 # Systems
 
@@ -110,6 +111,7 @@ UI\Pages\Equipment\Equip_Base.lua
 UI\Pages\Equipment\Equip_TrinketQueues.lua
 UI\Pages\Equipment\Equip_GMConfig.lua
 UI\Pages\Equipment\Equip_AutoSets.lua
+UI\Pages\Equipment\Equip_Lazy.lua
 UI\Pages\Equipment\Equip_SetEditor.lua
 UI\Consumables\Cons_Base.lua
 UI\Consumables\Cons_Notes.lua

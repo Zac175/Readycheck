@@ -563,6 +563,8 @@ local function BossBusy()
     end
     local bt = RC.bossTrinketState
     if bt and bt.appliedBoss then return true end
+    -- lazy mode's boss set counts as a boss swap (GM_Lazy.lua)
+    if RC.LazyGear and RC.LazyGear.BossOn and RC.LazyGear.BossOn() then return true end
     return false
 end
 local function HotswapBusy()

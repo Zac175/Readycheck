@@ -68,6 +68,26 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.16",
+            date = "2026-12-01",
+            title = "Lazy mode for gear",
+            sections = {
+                {
+                    type = "added",
+                    items = {
+                        "Gear Manager > Lazy mode: pick a boss set and a trash set. In any raid, targeting a boss puts the boss set on, and the trash set goes back on after the fight. Good for old raids with no boss pages set up.",
+                        "In a raid that has raid profiles, the profile picker offers Lazy mode beside them when you zone in. A raid with no profile set up just uses Lazy mode.",
+                    },
+                },
+                {
+                    type = "changed",
+                    items = {
+                        "Gear Manager: your gear settings carry over to and from Zac's Gear Manager, and /zgm works here too.",
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.15",
             date = "2026-11-27",
             title = "The website's new address",

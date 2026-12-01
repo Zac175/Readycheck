@@ -761,6 +761,9 @@ local ABILITY_READY_TTL = 1.0
         if not bossName then return false end
         -- configured on the Classic Era boss pages (Core_Flavor)
         if not self:FeatureOn("boss_gear_prompt") then return false end
+        -- (lazy mode puts the trash set on by itself, and "no gear swaps"
+        -- means none: GM_Lazy.lua)
+        if RC.LazyGear and RC.LazyGear.HoldsPages() then return false end
         raidName = raidName
             or (RC.bossTrinketState and RC.bossTrinketState.appliedRaid)
             or (self.GetEffectiveRaidName and self:GetEffectiveRaidName())
@@ -1060,6 +1063,9 @@ local ABILITY_READY_TTL = 1.0
         if not encounterName or not triggerTarget then return end
         -- configured on the Classic Era boss pages (Core_Flavor)
         if not self:FeatureOn("boss_gear_target") then return end
+        -- this raid was picked to run on lazy mode's two sets, or on no gear
+        -- swaps at all: not the boss pages' (GM_Lazy.lua)
+        if RC.LazyGear and RC.LazyGear.HoldsPages() then return end
 
         local raidProfile = self.GetActiveRaidProfile and self:GetActiveRaidProfile(raidName)
         local cfg = nil

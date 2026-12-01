@@ -856,6 +856,8 @@ local C, GetCardBg, GetGearSetPreviewPath, TEXT = _seq.C, _seq.GetCardBg, _seq.G
             { "sets",     "Sets"              },
             -- (named in the class's own word: Equip_AutoSets.lua)
             { "auto",     self.GearSpecTabName and self:GearSpecTabName() or "Spec & Stance" },
+            -- (a boss set and a trash set for any raid: Equip_Lazy.lua)
+            { "lazy",     "Lazy mode"         },
             { "dockable", "Dockable & Macros" },
         }
         if _meshOnGear then
@@ -873,6 +875,10 @@ local C, GetCardBg, GetGearSetPreviewPath, TEXT = _seq.C, _seq.GetCardBg, _seq.G
         -- go on by themselves - all of it in this one tab (Equip_AutoSets.lua)
         elseif RC.gearManagerTab == "auto" then
         if self.BuildGearAutoSetsTab then yPos = self:BuildGearAutoSetsTab(parent, yPos, frame) end
+
+        -- lazy mode: a boss set and a trash set for any raid (Equip_Lazy.lua)
+        elseif RC.gearManagerTab == "lazy" then
+        if self.BuildGearLazyTab then yPos = self:BuildGearLazyTab(parent, yPos, frame) end
 
         elseif RC.gearManagerTab == "dockable" then
         local dockCard = self:CreateSettingsCard(parent, yPos, RCL["Dockable buttons"])
