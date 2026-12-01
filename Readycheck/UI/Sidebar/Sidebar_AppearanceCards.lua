@@ -276,6 +276,50 @@ local ColorPreviews = _sbs.ColorPreviews
         return yPos
     end
 
+    -- THE ON-SCREEN BUTTONS' LOOK (2026-11-28, Zac: "it should have a zui
+    -- style and a classic style"; RC.ButtonLook, UIF_ButtonLook): the gear
+    -- buttons and the bars flat, or with the game's own button ring.
+    -- Nothing saved is Automatic.
+    local function BuildButtonLookCard(self, parent, yPos, frame)
+        if IsSearching() then return yPos end
+        local BL = RC.ButtonLook
+        if not BL then return yPos end
+        local UI = self.UI
+        local card = self:CreateSettingsCard(parent, yPos, RCL["On-screen buttons"])
+        local y = -32
+        local norm = self:GetColor("text", "normal")
+        local label = self:CreateFontString(card, "OVERLAY", nil, 11)
+        label:SetPoint("TOPLEFT", card, "TOPLEFT", 14, y)
+        label:SetText(RCL["Gear buttons and the consumable, potion, weapon and trinket bars"])
+        label:SetTextColor(norm.r, norm.g, norm.b)
+        y = y - 18
+        local there = BL.ZacUIThere()
+        local items = {
+            { text = there and RCL["Automatic (as ZacUI's own buttons)"] or RCL["Automatic (flat)"], value = "auto" },
+            { text = RCL["ZacUI: flat, a thin edge"], value = "zacui" },
+            { text = RCL["Classic: the game's own button"], value = "classic" },
+        }
+        local function TextOf(v)
+            for _, it in ipairs(items) do if it.value == v then return it.text end end
+            return items[1].text
+        end
+        local now = BL.Setting()
+        local dd = UI:CreateScrollableDropdown(card, 300, TextOf(now), 10)
+        dd:SetPoint("TOPLEFT", card, "TOPLEFT", 14, y)
+        dd:SetItems(items, function(v)
+            BL.Set((v ~= "auto") and v or nil)
+            RC:SaveConfigurationToProfile()
+        end)
+        dd:SetSelectedValue(now, TextOf(now))
+        y = y - 34
+        y = UI:CreateHelpLine(card, 14, y, there
+            and RCL["Automatic follows the look picked on ZacUI's Style page: under Classic WoW UI or a Blizzard style the buttons get the game's ring. The other two are the same whatever ZacUI wears."]
+            or RCL["Flat is how the buttons have always been drawn. Classic puts the game's own button ring round each icon."])
+        card:SetContentHeight(math.abs(y))
+        yPos = yPos - card:GetHeight() - 14
+        return yPos
+    end
+
     -- Four grouped cards over the `text` category. Their previews live in
     -- the preview pane (the window miniature and its Text mode).
     local function BuildTextCards(self, parent, yPos, frame)
@@ -568,6 +612,7 @@ local ColorPreviews = _sbs.ColorPreviews
         core = {
             { custom = BuildOpacityCard },
             { custom = BuildLookCard },
+            { custom = BuildButtonLookCard },
             { cat = "ui", label = RCL["Windows & panels"],
               desc = RCL["Window backgrounds, card fills, borders and the gold accent used across the addon."] },
             { cat = "buttons", label = RCL["Buttons"],

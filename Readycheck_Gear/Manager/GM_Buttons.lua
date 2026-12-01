@@ -121,6 +121,9 @@ function GM:StyleButtonFace(button)
     local look = self:Look()
     local bw = tonumber(look.borderSize) or 1
     if bw < 0 then bw = 0 end
+    -- (the game's own button ring in place of the flat edge: RC.ButtonLook)
+    local game = RC.ButtonLook and RC.ButtonLook.Apply(button) or false
+    if game then bw = 0 end
     button.borderWidth = bw
     if button.icon then
         button.icon:ClearAllPoints()
@@ -134,7 +137,11 @@ function GM:StyleButtonFace(button)
     end
     if button.hoverBorder then
         EdgeSize(button.hoverBorder, math.max(1, bw))
-        RC.UI:UpdateBorderColor(button.hoverBorder, GetGMSlotHoverBorder())
+        -- (under the game's ring the hover is the game's square highlight, below)
+        RC.UI:UpdateBorderColor(button.hoverBorder, GetGMSlotHoverBorder(), game and 0 or nil)
+    end
+    if button.hoverHighlight and RC.ButtonLook then
+        RC.ButtonLook.Hilite(button.hoverHighlight, C.whiteHint[1], C.whiteHint[2], C.whiteHint[3], C.whiteHint[4])
     end
     if button.statusBorder and button.statusBorder.top then
         EdgeSize(button.statusBorder, math.max(1, bw))

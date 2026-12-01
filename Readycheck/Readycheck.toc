@@ -1,8 +1,8 @@
 ## Interface: 11509, 20506, 16001
-## Title: |cffd6a640Readycheck|r |cff999999v5.0.16|r
+## Title: |cffd6a640Readycheck|r |cff999999v5.0.17|r
 ## Notes: The Complete Character Toolkit - reminders, consumables, gear, trinket swaps, TTK modeling and more
 ## Author: Zac
-## Version: 5.0.16
+## Version: 5.0.17
 ## IconTexture: Interface\AddOns\Readycheck\Media\Checkmark
 ## SavedVariables: ReadycheckDB, WarriorReminderDB
 ## X-Category: Combat
@@ -85,6 +85,8 @@ UI\Framework\UIF_Sliders.lua
 UI\Framework\UIF_Anim.lua
 # The edge glow (the warrior HUD's look, Readycheck's own art in Media).
 UI\Framework\UIF_Glow.lua
+# The on-screen buttons' look: flat, or the game's own button ring.
+UI\Framework\UIF_ButtonLook.lua
 UI\Framework\UIF_Dialogs.lua
 # Colour / font / texture / animation pickers, then the preview pane.
 UI\Framework\UIF_Pickers.lua

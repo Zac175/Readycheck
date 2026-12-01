@@ -68,6 +68,19 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.17",
+            date = "2026-12-01",
+            title = "The game's own look for on-screen buttons",
+            sections = {
+                {
+                    type = "added",
+                    items = {
+                        "Appearance > On-screen buttons: the gear buttons and the bars can wear the game's own button look instead of the flat one.",
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.16",
             date = "2026-12-01",
             title = "Lazy mode for gear",

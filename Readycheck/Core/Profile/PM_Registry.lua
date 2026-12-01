@@ -616,6 +616,7 @@ RC.SETTING_FIELD_LABELS = RC.SETTING_FIELD_LABELS or {
     ["fontSettings.wheelSpeed"]     = RCL["Scroll wheel speed"],
     ["fontSettings.wheelSmooth"]    = RCL["Smooth scrolling"],
     ["fontSettings.edgeWeight"]     = RCL["Borders and lines: weight"],
+    ["fontSettings.buttonLook"]     = RCL["On-screen buttons: flat or the game's own"],
     ["fontSettings.underMap"]       = RCL["On-screen pieces behind the open map"],
     -- Minimap button
     ["minimapButton.hide"]       = RCL["Hide minimap button"],

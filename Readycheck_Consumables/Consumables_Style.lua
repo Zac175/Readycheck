@@ -352,6 +352,8 @@ function RC:StyleBarButton(button, barKey, size)
     end
     -- texts moved by the settings (cheap when none are)
     BS.PlaceTexts(button, barKey)
+    -- the game's own button ring, when that look is worn (RC.ButtonLook; nothing made otherwise)
+    if RC.ButtonLook then RC.ButtonLook.Apply(button, size) end
     if button._rcStyleSig == sig and button._rcStyleGen == gen and button._rcStyleMask == mask then return end
     button._rcStyleSig, button._rcStyleGen, button._rcStyleMask = sig, gen, mask
     -- a restyle may have changed a time format: the next pass rewrites them
