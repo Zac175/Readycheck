@@ -16,6 +16,9 @@ SmartMacro.lua
 # (RC.smartKeys) the pages and SmartMacro.lua ask. After SmartMacro.lua.
 SmartKeys.lua
 NameplateAuras.lua
+# The raid gear check (/rc raid): everyone's item level, missing enchants
+# and empty slots in one window. Idle until the window is opened.
+RaidInspect.lua
 
 # The consumable bars and the raid checker moved to
 # Readycheck_Consumables; the reminder stack, TTK and the raid route

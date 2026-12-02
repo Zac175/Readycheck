@@ -24,6 +24,7 @@ Manager\GM_Sets.lua
 Manager\GM_Runtime.lua
 Manager\GM_AutoSets.lua
 Manager\GM_Lazy.lua
+Manager\GM_Situations.lua
 Manager\GearManagerConfig.lua
 IconPicker.lua
 Hotswap.lua

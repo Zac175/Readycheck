@@ -82,3 +82,4 @@ UI\Cons_Items.lua
 # reminders bar (Consumables > Raid Consume Reminders). Reads the buff and
 # weapon readers above; its page is listed in the main addon's sidebar.
 Consumables_RaidReminders.lua
+Consumables_AskAdd.lua

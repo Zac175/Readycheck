@@ -1518,6 +1518,17 @@ CMD(function(cmd, args, msg, isWarrior)
 
 end, "consumcheck", "cc")
 
+-- /rc raid: everyone's gear in one window (Readycheck_Features, RaidInspect.lua)
+CMD(function(cmd, args, msg, isWarrior)
+        if RC.RaidInspect and RC.RaidInspect.Toggle then
+            RC.RaidInspect.Toggle()
+        elseif RC:CompanionStatus("Readycheck_Features") == "loading" then
+            RC:Print(RCL["|cFFFFAA00Readycheck:|r still starting up - try /rc raid again in a moment."])
+        else
+            RC:Print(RCL["|cFFFF4444Readycheck:|r the raid gear check needs the Readycheck_Features addon. Enable it in your AddOns list and /reload."])
+        end
+end, "raid", "raidgear", "inspect")
+
 CMD(function(cmd, args, msg, isWarrior)
         if RC.ListCustomReminders then
             RC:ListCustomReminders()

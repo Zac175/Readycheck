@@ -858,6 +858,8 @@ local C, GetCardBg, GetGearSetPreviewPath, TEXT = _seq.C, _seq.GetCardBg, _seq.G
             { "auto",     self.GearSpecTabName and self:GearSpecTabName() or "Spec & Stance" },
             -- (a boss set and a trash set for any raid: Equip_Lazy.lua)
             { "lazy",     "Lazy mode"         },
+            -- (a set for riding, drinking, instances and resting: Equip_Situations.lua)
+            { "moving",   "Riding & resting"  },
             { "dockable", "Dockable & Macros" },
         }
         if _meshOnGear then
@@ -879,6 +881,10 @@ local C, GetCardBg, GetGearSetPreviewPath, TEXT = _seq.C, _seq.GetCardBg, _seq.G
         -- lazy mode: a boss set and a trash set for any raid (Equip_Lazy.lua)
         elseif RC.gearManagerTab == "lazy" then
         if self.BuildGearLazyTab then yPos = self:BuildGearLazyTab(parent, yPos, frame) end
+
+        -- riding, drinking, instances, resting: a set for each (Equip_Situations.lua)
+        elseif RC.gearManagerTab == "moving" then
+        if self.BuildGearSituationsTab then yPos = self:BuildGearSituationsTab(parent, yPos, frame) end
 
         elseif RC.gearManagerTab == "dockable" then
         local dockCard = self:CreateSettingsCard(parent, yPos, RCL["Dockable buttons"])

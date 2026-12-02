@@ -508,6 +508,16 @@ _sbc.CreateIconToggleTile = CreateIconToggleTile
             end)
             cardY = cardY - 26
 
+            local askAddCheck = self.UI:CreateSettingCheckbox(behaviorCard, cardY, "Ask to add new consumables", self.db.consumablesHelper.askToAdd == true, function(cb)
+                local newState = cb:GetChecked() and true or false
+                -- (off is nothing saved)
+                RC.db.consumablesHelper.askToAdd = newState or nil
+                RC:ForceCheckboxUpdate(cb, newState)
+                if RC.ConsAskAdd then RC.ConsAskAdd.Apply() end
+                RC:SaveConfigurationToProfile()
+            end)
+            cardY = cardY - 26
+
             local hideConflictCheck = self.UI:CreateSettingCheckbox(behaviorCard, cardY, "Hide conflicting buffs", self.db.consumablesHelper.hideConflictingBuffs, function(cb)
                 local newState = cb:GetChecked()
                 RC.db.consumablesHelper.hideConflictingBuffs = newState

@@ -1471,6 +1471,10 @@ RC.encounterAddPhases = {
             hideInCombat = false,
             alwaysShowStones = false,
             hideWhenActive = false,
+            -- (askToAdd: "a consumable the bar does not know landed in your
+            -- bags: add it?" - Consumables_AskAdd. Off is nothing saved, so
+            -- it has no line here; the items refused are kept in
+            -- askDeclined, made the first time one is refused.)
             hideConflictingBuffs = false,
             showBeforeExpiry = 60,
             hiddenItems = {},
@@ -1591,6 +1595,11 @@ RC.encounterAddPhases = {
         -- the answer given at each raid's door; ask and announce are nil
         -- until changed (nil = what ships: LazyGear.DEFAULTS).
         gearLazy = {},
+        -- a gear set for riding, drinking, instances and resting (GM_Situations.lua; nil = its shipped value)
+        gearSituations = {},
+        -- The raid gear check window (/rc raid): its place, sort and the
+        -- head / legs / shoulders box. Nothing read from others is kept.
+        raidInspect = {},
         -- the after-boss gear set picker: where it sits (x, y from screen
         -- centre) and how big its buttons are (buttonWidth, rowHeight);
         -- empty until it is moved or resized

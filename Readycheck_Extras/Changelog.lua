@@ -68,6 +68,27 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.18",
+            date = "2026-12-01",
+            title = "Raid gear check, riding and resting sets",
+            sections = {
+                {
+                    type = "added",
+                    items = {
+                        "Type /rc raid for the raid gear check: everyone's item level, pieces with no enchant and empty slots in one window. It fills in as people stand near you.",
+                        "Gear Manager > Riding & resting: pick a gear set for riding, drinking, instances or resting. It goes on by itself, and what you wore before goes back on after.",
+                        "Consumable bars: Readycheck can ask to add a consumable it does not know when one lands in your bags.",
+                    },
+                },
+                {
+                    type = "fixed",
+                    items = {
+                        "Reminders, bars and buttons no longer draw over an open window: the game's options, the game menu, bags, panels and other addons' windows cover them, as the map already did. They come back when the window closes.",
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.17",
             date = "2026-12-01",
             title = "The game's own look for on-screen buttons",

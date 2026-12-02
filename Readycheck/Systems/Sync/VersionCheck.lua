@@ -57,9 +57,23 @@ local function InitializeVersionCheck()
         end
     end
 
-    function VC:OnReceive(version)
+    -- Who has been heard from, by name without the realm (the raid gear
+    -- check shows it). This session only; never saved.
+    VC.seen = VC.seen or {}
+    local function ShortName(sender)
+        if type(sender) ~= "string" or sender == "" then return nil end
+        return sender:match("^([^%-]+)") or sender
+    end
+    function VC:VersionOf(name)
+        local short = ShortName(name)
+        return short and self.seen[short] or nil
+    end
+
+    function VC:OnReceive(version, sender)
         version = SanitizeVersion(version)
         if not version then return end
+        local short = ShortName(sender)
+        if short then self.seen[short] = version end
         if CompareVersions(version, MyVersion()) > 0 then
             self:Notify(version)
         end
@@ -113,9 +127,9 @@ local function InitializeVersionCheck()
     frame:RegisterEvent("CHAT_MSG_ADDON")
     frame:SetScript("OnEvent", function(_, event, ...)
         if event == "CHAT_MSG_ADDON" then
-            local prefix, message, distType = ...
+            local prefix, message, distType, sender = ...
             if prefix == PREFIX and (distType == "GUILD" or distType == "RAID" or distType == "PARTY") then
-                VC:OnReceive(message)
+                VC:OnReceive(message, sender)
             end
         elseif event == "GROUP_ROSTER_UPDATE" then
             VC:ScheduleBroadcast(2)

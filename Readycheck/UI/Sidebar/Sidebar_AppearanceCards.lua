@@ -255,12 +255,13 @@ local ColorPreviews = _sbs.ColorPreviews
                 UI:SetLook("edgeWeight", (v == "scaled") and "scaled" or nil)
             end)
             Help(RCL["A hairline is one pixel on every screen and is how it ships. Scaled grows with the UI scale: two pixels at 4K."])
-            -- (2026-11-20) the open world map lies over the pieces it
-            -- covers (RC.UnderMap, UIMover.lua); on unless switched off
+            -- (2026-11-20, every window since 2026-12-01) an open window
+            -- lies over the pieces it covers (RC.UnderMap, UIMover.lua);
+            -- on unless switched off
             if RC.UnderMap then
-                Check(RCL["On-screen pieces go behind the open map"], RC.UnderMap.On(), function(v)
+                Check(RCL["On-screen pieces go behind open windows"], RC.UnderMap.On(), function(v)
                     RC.UnderMap.Set(v and true or false)
-                end, RCL["While the map window is open, a bar, an icon or a reminder it lies over is drawn behind it and comes back when the map closes. Off, they stay on top."])
+                end, RCL["While a window is open (the game's options, the map, a bag, another addon's window), a bar, an icon or a reminder it lies over is drawn behind it and comes back when it closes. Off, they stay on top."])
             end
             -- the wheel
             Slider(RCL["Wheel speed"], 50, 300, 10, math.floor(L.wheel * 100 + 0.5), function(v)

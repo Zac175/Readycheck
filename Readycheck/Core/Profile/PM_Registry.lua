@@ -217,6 +217,8 @@ RC.SETTINGS = {
     { key = "consumeRemind", cat = "consumablesHelper", label = RCL["Raid consume reminders"] },
     { key = "gearAutoSets", cat = "gearManager", label = RCL["Gear by spec and stance"] },
     { key = "gearLazy", cat = "gearManager", label = RCL["Lazy mode (boss and trash sets)"] },
+    { key = "gearSituations", cat = "gearManager", label = RCL["Riding & resting sets"] },
+    { key = "raidInspect", cat = "general", label = RCL["Raid gear check window"] },
 }
 
 -- Settings that deliberately never export or sync, with the reason. Listed
@@ -460,6 +462,8 @@ RC.SETTING_FIELD_LABELS = RC.SETTING_FIELD_LABELS or {
     -- Consumables helper
     ["consumablesHelper.alwaysShowStones"]     = RCL["Always show weapon stones"],
     ["consumablesHelper.hideWhenActive"]       = RCL["Hide while the buff is active"],
+    ["consumablesHelper.askToAdd"]             = RCL["Ask to add new consumables"],
+    ["consumablesHelper.askDeclined"]          = RCL["New consumables you said no to"],
     ["consumablesHelper.hideConflictingBuffs"] = RCL["Hide conflicting buffs"],
     ["consumablesHelper.showBeforeExpiry"]     = RCL["Show before expiry (seconds)"],
     ["consumablesHelper.petrificationCampMode"] = RCL["Petrification camp mode"],
@@ -617,7 +621,7 @@ RC.SETTING_FIELD_LABELS = RC.SETTING_FIELD_LABELS or {
     ["fontSettings.wheelSmooth"]    = RCL["Smooth scrolling"],
     ["fontSettings.edgeWeight"]     = RCL["Borders and lines: weight"],
     ["fontSettings.buttonLook"]     = RCL["On-screen buttons: flat or the game's own"],
-    ["fontSettings.underMap"]       = RCL["On-screen pieces behind the open map"],
+    ["fontSettings.underMap"]       = RCL["On-screen pieces behind open windows"],
     -- Minimap button
     ["minimapButton.hide"]       = RCL["Hide minimap button"],
     ["minimapButton.position"]   = RCL["Button angle"],
@@ -638,6 +642,14 @@ RC.SETTING_FIELD_LABELS = RC.SETTING_FIELD_LABELS or {
     ["gearLazy.ask"]             = RCL["Lazy mode: offered in the raid profile picker"],
     ["gearLazy.announce"]        = RCL["Lazy mode: say its swaps in chat"],
     ["gearLazy.picked"]          = RCL["Lazy mode: what was picked for each raid"],
+    ["gearSituations.use"]       = RCL["Riding & resting: on"],
+    ["gearSituations.sets"]      = RCL["Riding & resting: the set for each"],
+    ["gearSituations.back"]      = RCL["Riding & resting: put the set worn before back on"],
+    ["gearSituations.announce"]  = RCL["Riding & resting: say its swaps in chat"],
+    ["gearSituations.on"]        = RCL["Riding & resting: which one is on"],
+    ["gearSituations.returnTo"]  = RCL["Riding & resting: the set that goes back on"],
+    ["raidInspect.sort"]         = RCL["Raid gear check: sorted by"],
+    ["raidInspect.extraSlots"]   = RCL["Raid gear check: count head, legs and shoulders"],
     -- Gear swap retries
     ["gearSwapRetry.attempts"] = RCL["Retry attempts"],
     ["gearSwapRetry.interval"] = RCL["Retry interval (seconds)"],
@@ -1033,6 +1045,9 @@ RC.SETTING_GROUP_OVERRIDES = RC.SETTING_GROUP_OVERRIDES or {
     -- the automatic set rules are behaviour too (the sets they name are data of their own)
     ["gearAutoSets.*"]                   = "settings",
     ["gearLazy.*"]                       = "settings",
+    ["gearSituations.*"]                 = "settings",
+    ["raidInspect.sort"]                 = "settings",
+    ["raidInspect.extraSlots"]           = "settings",
     -- directions of growth for list frames read as layout to players
     ["raidBuffTracker.growDown"]         = "appearance",
     ["bossDebuffTracker.growDown"]       = "appearance",
