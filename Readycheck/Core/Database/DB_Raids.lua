@@ -1600,6 +1600,12 @@ RC.encounterAddPhases = {
         -- The raid gear check window (/rc raid): its place, sort and the
         -- head / legs / shoulders box. Nothing read from others is kept.
         raidInspect = {},
+        -- move mode's own tools (UI/UIMover.lua, LOCK, PICK SEVERAL,
+        -- LAYOUTS): locked = { [mover key] = true }, the boxes the player
+        -- locked; layouts = { [name] = { at, spots = { [mover key] =
+        -- { x, y, scale, own } } } }, where everything was, kept by name.
+        -- Empty until something is locked or a layout is saved.
+        moverTools = {},
         -- the after-boss gear set picker: where it sits (x, y from screen
         -- centre) and how big its buttons are (buttonWidth, rowHeight);
         -- empty until it is moved or resized

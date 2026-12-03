@@ -601,6 +601,12 @@ end
         if not currentRaid and self.activeSimulation then
             currentRaid = self.activeSimulation.raidName or "TEST"
         end
+        -- (lazy mode runs raids Readycheck has no boss pages for: its own
+        -- cooldown page stands in for them, TE_LazyCooldowns.lua)
+        local LC = RC.LazyCooldowns
+        if not currentRaid and LC and LC.Active() then
+            currentRaid = "LAZY"
+        end
 
         if not currentRaid then
             if debugTriggerEnabled then self:DebugPrint("BLOCKED: No raid detected", "trigger") end
@@ -694,6 +700,18 @@ end
                     },
                 }
             }
+        end
+
+        -- Lazy mode runs this raid: on a boss, its cooldown page takes the
+        -- boss page's place (picking lazy mode is picking it over the raid
+        -- profile). The game's own boss marking counts as a boss here.
+        if LC and not isAddOfBoss and LC.IsBoss(triggerTarget) then
+            local lazyConfig = LC.ConfigFor(triggerTarget)
+            if lazyConfig then
+                mobConfig = lazyConfig
+                encounterName = encounterName or triggerTarget.name
+                triggerTarget.encounterType = "boss"
+            end
         end
 
         if not mobConfig or not mobConfig.enabled then

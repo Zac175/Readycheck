@@ -56,6 +56,7 @@ local function InitializeUIMover()
     UM.snapEnabled = false
     UM.snapSize = 10
     UM.undo = {}            -- this pass's moves, newest last (Undo / Ctrl+Z)
+    UM.redo = {}            -- what Undo took back, newest last (Redo / Ctrl+Y; 2026-12-02)
     UM.entry = {}           -- [frameKey] = where it was when the pass opened (Cancel)
     UM.filterText = ""      -- the top bar's "Find a frame..." text, lower case
 
@@ -171,6 +172,82 @@ local function InitializeUIMover()
         specPopup               = RCL["Spec Popup"],
     }
     UM.LABELS = LABELS
+
+    -- DOUBLE-CLICK A BOX FOR ITS SETTINGS (2026-12-02, Zac): the settings
+    -- page each piece has. Move mode is left first (it saves, as Save &
+    -- Lock does), then the page opens. A piece with no page of its own is
+    -- not offered.
+    local PAGES = {
+        reminderFrame           = "reminder_settings",
+        statsBar                = "stats_bar",
+        ttkDisplay              = "ttk_display",
+        buffPushoffAlert        = "buff_pushoff",
+        consumablesChecker      = "consumables_checker",
+        consumablesHelper       = "consumables_bar",
+        potionsBar              = "potions_bar",
+        weaponsBar              = "weapons_bar",
+        trinketBar              = "trinket_bar",
+        fastWeaponReminder      = "equipment_reminder",
+        battleShoutReminder     = "battle_shout",
+        trinketToggle           = "trinkets",
+        battleShoutPartyTracker = "battle_shout",
+        raidBuffTracker         = "raid_buff_tracker",
+        bossDebuffTracker       = "boss_debuff_tracker",
+        bossNotes               = "boss_notes",
+        worldBuffMini           = "world_buffs",
+        afterRaidBuffs          = "world_buffs",
+        wtPullTimersMain        = "world_buffs",
+        wtPullTimersIdle        = "world_buffs",
+        wtScreenAlert           = "world_buffs",
+        swapToast               = "gear_manager",
+        gearSetPrompt           = "gear_manager",
+        meshProgress            = "mesh_sync",
+        specPopup               = "spec_detection",
+    }
+    UM.PAGES = PAGES
+    function UM:PageOf(frameKey) return PAGES[frameKey] end
+    -- (2026-12-02, Zac: "when i click settings it closes the edit mode
+    -- shouldnt do that") Move mode stays open: the settings window comes
+    -- up on the page, lifted over the boxes until move mode closes (the
+    -- boxes are on the TOOLTIP layer, the window on DIALOG; the top bar
+    -- and the picked box's buttons stay over it). Escape closes the window
+    -- first.
+    function UM:LiftConfig(on)
+        local f = RC.sidebarConfigFrame
+        if on then
+            if not (f and f.SetFrameStrata) then return end
+            if not self._configLifted then
+                self._configLifted = { strata = f:GetFrameStrata(), level = f:GetFrameLevel() }
+                if not f._rcMoverLiftHook then
+                    f._rcMoverLiftHook = true
+                    f:HookScript("OnHide", function() UM:LiftConfig(false) end)
+                end
+            end
+            f:SetFrameStrata("TOOLTIP")
+            f:SetFrameLevel(1500)
+        elseif self._configLifted then
+            local was = self._configLifted
+            self._configLifted = nil
+            if f and f.SetFrameStrata then
+                f:SetFrameStrata(was.strata or "DIALOG")
+                if was.level then f:SetFrameLevel(was.level) end
+            end
+        end
+    end
+    function UM:OpenPageOf(frameKey)
+        local id = PAGES[frameKey]
+        if not (id and RC.OpenConfig) then return false end
+        if not self.isMoving then
+            RC:OpenConfig({ type = "panel", panelId = id })
+            return true
+        end
+        -- (it was put away when move mode opened: it is up now, not on the way out)
+        local f = RC.sidebarConfigFrame
+        if f then f._rcReopenAfterEdit = nil end
+        RC:OpenConfig({ type = "panel", panelId = id })
+        self:LiftConfig(true)
+        return true
+    end
 
     -- Called repeatedly (every RegisterAddonFrames pass, including each
     -- EnterMoveMode); it must stay idempotent for a frame that is still
@@ -1664,7 +1741,7 @@ local function InitializeUIMover()
 
     function UM:ApplyCoordinates()
         if not self.selectedFrame or not self.controlPanel then return end
-        if self:RefuseLocked(self.selectedFrame) then
+        if self:RefuseLocked(self.selectedFrame) or self:RefusePinned(self.selectedFrame) then
             self:UpdateCoordinateInputs(self.selectedFrame)
             return
         end
@@ -1680,7 +1757,7 @@ local function InitializeUIMover()
     -- One arrow press = one UI unit.
     function UM:NudgePosition(deltaX, deltaY)
         if not self.selectedFrame then return end
-        if self:RefuseLocked(self.selectedFrame) then return end
+        if self:RefuseLocked(self.selectedFrame) or self:RefusePinned(self.selectedFrame) then return end
         local data = self.frames[self.selectedFrame]
         if not data or not data.frame then return end
         local _, x, y = Readout(data)
@@ -1715,7 +1792,8 @@ local function InitializeUIMover()
                     end
                 end
                 -- a locked handle keeps its red edge whichever is selected
-                if data.anchor._locked and UM.PaintLock then UM.PaintLock(data) end
+                -- (and a picked-together one its gold edge)
+                if (data.anchor._locked or (UM.group and UM.group[key])) and UM.PaintLock then UM.PaintLock(data) end
             end
         end
     end
@@ -1946,6 +2024,9 @@ local function InitializeUIMover()
         if anchor.border then
             if locked then
                 RC.UI:UpdateBorderColor(anchor.border, RC:GetColor("text", "red"))
+            elseif UM.group and UM.group[anchor.frameKey] then
+                -- (one of several picked together: PICK SEVERAL)
+                RC.UI:UpdateBorderColor(anchor.border, RC:GetColor("ui", "accentGold"))
             else
                 local key = (UM.selectedFrame == anchor.frameKey) and "anchorSelectedBorder" or "anchorBorder"
                 RC.UI:UpdateBorderColor(anchor.border, GetColor(key))
@@ -2662,6 +2743,7 @@ local function InitializeUIMover()
             self:RefuseLocked(frameKey)
             return false
         end
+        if self:RefusePinned(frameKey) then return false end
         v = SizeClamp(size, v)
         if math.abs(v - size.get()) < 0.0005 then return true end
         local data = self.frames[frameKey]
@@ -2758,6 +2840,8 @@ local function InitializeUIMover()
             if not (nudge and last and last.nudge == frameKey) then
                 self.undo[#self.undo + 1] = { { key = frameKey, spot = before }, nudge = nudge and frameKey or nil }
             end
+            -- (a new move: what Undo took back cannot be done again over it)
+            self.redo = {}
         end
         self:RefreshTop()
     end
@@ -2776,7 +2860,10 @@ local function InitializeUIMover()
                 entry[#entry + 1] = { key = key, spot = spot }
             end
         end
-        if #entry > 0 then self.undo[#self.undo + 1] = entry end
+        if #entry > 0 then
+            self.undo[#self.undo + 1] = entry
+            self.redo = {}
+        end
         self:RefreshTop()
     end
 
@@ -2797,6 +2884,13 @@ local function InitializeUIMover()
             end
         end
         self.undo[n] = nil
+        -- (where they are now, for Redo)
+        local again = {}
+        for _, e in ipairs(entry) do
+            local d = self.frames[e.key]
+            if d and d.frame and not d._pending then again[#again + 1] = { key = e.key, spot = Spot(d) } end
+        end
+        if #again > 0 then self.redo[#self.redo + 1] = again end
         for _, e in ipairs(entry) do
             local d = self.frames[e.key]
             if d and d.frame then
@@ -2809,6 +2903,34 @@ local function InitializeUIMover()
                 end
             end
         end
+        if self.selectedFrame then self:UpdateCoordinateInputs(self.selectedFrame) end
+        self:RefreshTop()
+        return true
+    end
+
+    function UM:CanRedo() return #(self.redo or {}) > 0 end
+
+    -- Does again what the last Undo took back (one step on the Undo list).
+    function UM:Redo()
+        local n = #(self.redo or {})
+        if n == 0 then return false end
+        local entry = self.redo[n]
+        for _, e in ipairs(entry) do
+            if self.frames[e.key] and self:IsLocked(e.key) then
+                self:RefuseLocked(e.key)
+                return false
+            end
+        end
+        self.redo[n] = nil
+        local back = {}
+        for _, e in ipairs(entry) do
+            local d = self.frames[e.key]
+            if d and d.frame then
+                back[#back + 1] = { key = e.key, spot = Spot(d) }
+                PutBack(d, e.spot)
+            end
+        end
+        if #back > 0 then self.undo[#self.undo + 1] = back end
         if self.selectedFrame then self:UpdateCoordinateInputs(self.selectedFrame) end
         self:RefreshTop()
         return true
@@ -2844,6 +2966,7 @@ local function InitializeUIMover()
             end
         end
         self.undo = {}
+        self.redo = {}
     end
 
     -- Combat over: put down every drop that waited, repaint the locks.
@@ -2965,10 +3088,29 @@ local function InitializeUIMover()
 
         anchor:SetScript("OnMouseDown", function(self, button)
             if button == "LeftButton" then
-                UM:SelectFrame(self.frameKey)
-                -- a secure frame cannot move in combat: no drag starts
-                if UM:IsLocked(self.frameKey) then return end
+                -- Ctrl+click: into (or out of) the boxes picked together
+                if IsControlKeyDown and IsControlKeyDown() then
+                    UM:GroupClick(self.frameKey)
+                    return
+                end
+                -- (one of several picked: the others go along with it; a
+                -- plain click on any other box ends the picking)
+                local grouped = UM:InGroup(self.frameKey) and UM:GroupCount() > 1
+                if not grouped then
+                    if UM:GroupCount() > 0 then UM:ClearGroup() end
+                    UM:SelectFrame(self.frameKey)
+                end
+                -- (where the click began: a drag is not half of a double-click)
+                local cx, cy = GetCursorPosition()
+                self._downX, self._downY = cx, cy
+                -- a secure frame cannot move in combat, nor one the
+                -- player locked: no drag starts
+                if UM:IsLocked(self.frameKey) or UM:IsPinned(self.frameKey) then return end
                 self._spotBefore = Spot(UM.frames[self.frameKey])
+                if grouped then
+                    local gx, gy = FrameCenter(self)
+                    self._groupFrom = { gx, gy }
+                end
                 self:StartMoving()
                 self.isDragging = true
             end
@@ -2980,13 +3122,31 @@ local function InitializeUIMover()
                 self.isDragging = false
                 local before = self._spotBefore
                 self._spotBefore = nil
-                UM:Change(self.frameKey, function() UM:SaveFramePosition(self.frameKey, self) end, before)
+                local from = self._groupFrom
+                self._groupFrom = nil
+                if from and UM:InGroup(self.frameKey) then
+                    UM:GroupDrop(self.frameKey, self, from)
+                else
+                    UM:Change(self.frameKey, function() UM:SaveFramePosition(self.frameKey, self) end, before)
+                end
                 UM:UpdateCoordinateInputs(self.frameKey)
                 UM:PlaceActions()
+                -- a second click within 0.4 s, without moving: its settings
+                local cx, cy = GetCursorPosition()
+                local still = self._downX and math.abs(cx - self._downX) < 4 and math.abs(cy - self._downY) < 4
+                local now = GetTime()
+                if still and self._lastClick and now - self._lastClick <= 0.4 and UM:PageOf(self.frameKey) then
+                    self._lastClick = nil
+                    GameTooltip:Hide()
+                    UM:OpenPageOf(self.frameKey)
+                    return
+                end
+                self._lastClick = still and now or nil
             elseif button == "RightButton" and IsShiftKeyDown() then
                 GameTooltip:Hide()
                 UM:SetFrameHidden(self.frameKey, true)
             elseif button == "RightButton" then
+                if UM:RefusePinned(self.frameKey) then return end
                 UM:Change(self.frameKey, function() UM:ResetFramePosition(self.frameKey) end)
                 UM:UpdateCoordinateInputs(self.frameKey)
                 UM:PlaceActions()
@@ -3037,10 +3197,18 @@ local function InitializeUIMover()
                 local red = RC:GetColor("text", "red")
                 GameTooltip:AddLine(RCL["Locked in combat: it can be moved again when combat ends."], red.r, red.g, red.b, true)
             end
+            if UM:IsPinned(self.frameKey) then
+                local gold = RC:GetColor("ui", "accentGold")
+                GameTooltip:AddLine(RCL["Locked: it stays where it is until you unlock it (the Unlock button under it)."], gold.r, gold.g, gold.b, true)
+            end
             GameTooltip:AddLine(RCL["Left-click: Select & drag"], tooltipText.r, tooltipText.g, tooltipText.b)
+            GameTooltip:AddLine(RCL["Ctrl+click: Pick several to line up or move together"], tooltipText.r, tooltipText.g, tooltipText.b)
             GameTooltip:AddLine(RCL["Arrow keys: Nudge the picked box (Shift: 10)"], tooltipText.r, tooltipText.g, tooltipText.b)
             GameTooltip:AddLine(RCL["Right-click: Reset position"], tooltipText.r, tooltipText.g, tooltipText.b)
             GameTooltip:AddLine(RCL["Shift+Right-click: Hide while moving"], tooltipText.r, tooltipText.g, tooltipText.b)
+            if UM:PageOf(self.frameKey) then
+                GameTooltip:AddLine(RCL["Double-click: Its settings"], tooltipText.r, tooltipText.g, tooltipText.b)
+            end
             GameTooltip:Show()
         end)
 
@@ -3072,7 +3240,7 @@ local function InitializeUIMover()
     function UM:ResetFramePosition(frameKey)
         local data = self.frames[frameKey]
         if not data or not data.frame then return end
-        if self:RefuseLocked(frameKey) then return end
+        if self:RefuseLocked(frameKey) or self:RefusePinned(frameKey) then return end
         data._pending = nil
         ResetStored(data)
     end
@@ -3384,8 +3552,8 @@ local function InitializeUIMover()
     -- ============================================================
     local TOP_H, HINT_H = 44, 22
     local FILTER_MIN, FILTER_MAX = 120, 240
-    local HINT_TEXT = RCL["Drag a box to move it.     Arrow keys nudge the picked box (Shift: 10).     Right-click a box to reset it.     Escape saves and exits."]
-    local HINT_SHORT = RCL["Drag to move.   Arrows nudge.   Right-click resets.   Escape saves."]
+    local HINT_TEXT = RCL["Drag a box to move it.     Arrows nudge (Shift: 10).     Ctrl+click: pick several.     Double-click: its settings.     Ctrl+Z / Ctrl+Y: undo / redo.     Escape saves and exits."]
+    local HINT_SHORT = RCL["Drag to move.   Arrows nudge.   Ctrl+click: several.   Double-click: settings.   Ctrl+Z / Y.   Escape saves."]
 
     -- What fits, from what the texts measure. Right to left: Save & Exit,
     -- Cancel, Undo | Frames, Snap, Grid | the search box. Left: the title
@@ -3403,8 +3571,8 @@ local function InitializeUIMover()
             b:SetPoint("RIGHT", top, "RIGHT", -x, 0)
             x = x + (b:GetWidth() or 0) + gap
         end
-        Put(top.save, 6) Put(top.cancel, 6) Put(top.undo, 16)
-        Put(top.list, 6) Put(top.snap, 6) Put(top.grid, 16)
+        Put(top.save, 6) Put(top.cancel, 6) Put(top.redo, 4) Put(top.undo, 16)
+        Put(top.list, 6) Put(top.layouts, 6) Put(top.snap, 6) Put(top.grid, 16)
         local left = 14 + 3 + 9 + math.ceil(top.title:GetStringWidth() or 80)
         local st = top._status or { "", "" }
         local tries = { { st[1], true }, { st[2], true }, { "", true }, { st[2], false }, { "", false } }
@@ -3486,9 +3654,14 @@ local function InitializeUIMover()
             function() UM:CancelMoveMode() end)
         top.undo = Btn(RCL["Undo"], 56, RCL["Undo  (Ctrl+Z)"], RCL["Put back the last move."],
             function() UM:Undo() end)
+        top.redo = Btn(RCL["Redo"], 56, RCL["Redo  (Ctrl+Y)"], RCL["Do again what Undo took back."],
+            function() UM:Redo() end)
         top.list = Btn(RCL["Frames"], 66, RCL["Frames"],
             RCL["The list of everything that can be moved: untick one to hide it while you place the rest, pick one by name, type exact numbers, reset one or all of them, set the grid and snap sizes."],
             function() UM:ToggleVisibilityList() end)
+        top.layouts = Btn(RCL["Layouts"], 70, RCL["Layouts"],
+            RCL["Keep where everything is now under a name, and put it all back there later in one click."],
+            function() UM:ToggleLayoutsPanel() end)
         top.snap = Btn(RCL["Snap"], 52, RCL["Snap to grid"],
             RCL["A dragged frame lands on the snap grid (its size is in the Frames panel). A frame resting on the screen's edge stays there."],
             function() UM:SetSnap(not UM.snapEnabled) end)
@@ -3547,12 +3720,15 @@ local function InitializeUIMover()
         end
         if RC.UI.SetWidgetEnabled then
             RC.UI:SetWidgetEnabled(top.undo, self:CanUndo())
+            RC.UI:SetWidgetEnabled(top.redo, self:CanRedo())
         elseif top.undo.SetEnabled then
             top.undo:SetEnabled(self:CanUndo())
+            top.redo:SetEnabled(self:CanRedo())
         end
         SetOn(top.grid, self.showGrid)
         SetOn(top.snap, self.snapEnabled)
         SetOn(top.list, self.controlPanel and self.controlPanel:IsShown())
+        SetOn(top.layouts, self.layoutsPanel and self.layoutsPanel:IsShown())
         self:LayoutTop()
     end
 
@@ -3567,7 +3743,7 @@ local function InitializeUIMover()
         acts:SetFrameStrata("TOOLTIP")
         -- over every handle, under the bar and the panel
         acts:SetFrameLevel(1990)
-        acts:SetSize(56 + 4 + 48, 20)
+        acts:SetSize(56 + 4 + 48 + 4 + 60, 20)
         acts:Hide()
         acts.reset = RC.UI:CreateStyledButton(acts, RCL["Reset"], 56, 20)
         -- (top left: the strip grows downward by a row for each size)
@@ -3590,6 +3766,27 @@ local function InitializeUIMover()
             UM:PlaceActions()
         end)
         Tip(acts.hide, RCL["Hide"], RCL["Out of the way while you place the rest. The Frames button on the top bar brings it back."])
+        -- (2026-12-02) Lock / Unlock: LOCK, PICK SEVERAL, LAYOUTS below
+        acts.lock = RC.UI:CreateStyledButton(acts, RCL["Lock"], 60, 20)
+        acts.lock:SetPoint("LEFT", acts.hide, "RIGHT", 4, 0)
+        acts.lock:SetScript("OnClick", function()
+            local key = UM.selectedFrame
+            if not key then return end
+            UM:SetPinned(key, not UM:IsPinned(key))
+        end)
+        acts.lock:HookScript("OnEnter", function(btn)
+            local key = UM.selectedFrame
+            local pinned = key and UM:IsPinned(key)
+            GameTooltip:SetOwner(btn, "ANCHOR_BOTTOM")
+            local w = GetColor("whiteText")
+            GameTooltip:SetText(pinned and RCL["Unlock"] or RCL["Lock"], w.r, w.g, w.b)
+            local c = GetColor("tooltipText")
+            GameTooltip:AddLine(pinned and RCL["It can be dragged, nudged, reset and resized again."]
+                or RCL["Keep it where it is: no drag, nudge, reset or size change moves it until you unlock it. Kept for this character."],
+                c.r, c.g, c.b, true)
+            GameTooltip:Show()
+        end)
+        acts.lock:HookScript("OnLeave", function() GameTooltip:Hide() end)
         -- its size, where it has one: smaller, what it is now (a click:
         -- back to 100%), bigger
         -- (2026-11-19) THE PIECE'S SIZES, a row each under Reset / Hide:
@@ -3656,7 +3853,7 @@ local function InitializeUIMover()
         -- (the first row under its old names: tests and callers know them)
         local g1 = acts:Group(1)
         acts.smaller, acts.size, acts.bigger = g1.smaller, g1.size, g1.bigger
-        acts.baseW = (acts.reset:GetWidth() or 56) + 4 + (acts.hide:GetWidth() or 48)
+        acts.baseW = (acts.reset:GetWidth() or 56) + 4 + (acts.hide:GetWidth() or 48) + 4 + (acts.lock:GetWidth() or 60)
         acts:SetWidth(acts.baseW)
         self.acts = acts
         return acts
@@ -3671,9 +3868,14 @@ local function InitializeUIMover()
             return
         end
         acts = self:CreateActions()
+        -- (locked: Unlock, and no Reset or sizes)
+        local pinned = self:IsPinned(self.selectedFrame)
+        RC.UI:SetButtonText(acts.lock, pinned and RCL["Unlock"] or RCL["Lock"])
+        if RC.UI.SetButtonConfigured then RC.UI:SetButtonConfigured(acts.lock, pinned and true or false) end
+        if RC.UI.SetWidgetEnabled then RC.UI:SetWidgetEnabled(acts.reset, not pinned) else acts.reset:SetEnabled(not pinned) end
         -- (its size, where it has one)
         do
-            local sizes = self:FrameSizes(self.selectedFrame) or {}
+            local sizes = (not pinned) and self:FrameSizes(self.selectedFrame) or {}
             local n = #sizes
             for i = 1, math.max(n, #acts.groups) do
                 local size = sizes[i]
@@ -3709,6 +3911,634 @@ local function InitializeUIMover()
     end
 
     -- ============================================================
+    -- LOCK, PICK SEVERAL, LAYOUTS (2026-12-02, Zac: "I want this shit so
+    -- easy to use and configure". The tools ZacUI's Edit Mode got the
+    -- same day, from NaowhForever's HUD editor: ideas only.)
+    --  * Lock: a locked box is not dragged, nudged, typed to, reset or
+    --    resized until it is unlocked (Undo, Cancel and a layout still put
+    --    it back). Kept per character: RC.db.moverTools.locked[frameKey].
+    --  * Pick several: Ctrl+click boxes (the one picked before joins
+    --    too). A bar under the hint lines them up on the first one picked
+    --    (left, center, right, top, middle, bottom), spaces three or more
+    --    evenly, locks or unlocks them all. Dragging one takes the others
+    --    along; the arrows nudge them all. Each is one Undo step. A
+    --    locked one stays where it is.
+    --  * Layouts: every frame's spot (and size) kept under a name and put
+    --    back in one go, one Undo step: RC.db.moverTools.layouts[name] =
+    --    { at = time, spots = { [frameKey] = spot } }. A frame that is not
+    --    out now keeps its spot in a layout saved over.
+    -- Nothing is kept until something is locked or saved (moverTools is
+    -- {} for everyone until then).
+    -- ============================================================
+    local function Tools(create)
+        local db = RC.db
+        if type(db) ~= "table" then return nil end
+        local t = db.moverTools
+        if type(t) ~= "table" then
+            if not create then return nil end
+            t = {}
+            db.moverTools = t
+        end
+        return t
+    end
+    local function ToolList(name, create)
+        local t = Tools(create)
+        if not t then return nil end
+        if type(t[name]) ~= "table" then
+            if not create then return nil end
+            t[name] = {}
+        end
+        return t[name]
+    end
+    -- (an emptied list goes, so nothing is kept for nothing)
+    local function DropEmpty(name)
+        local t = Tools(false)
+        if t and type(t[name]) == "table" and next(t[name]) == nil then t[name] = nil end
+    end
+
+    -- "|cffrrggbb" for a colour from the colour table
+    local function Hex(c)
+        local function B(v) return math.max(0, math.min(255, math.floor((v or 1) * 255 + 0.5))) end
+        return string.format("|cff%02x%02x%02x", B(c.r), B(c.g), B(c.b))
+    end
+
+    function UM:IsPinned(frameKey)
+        local l = ToolList("locked", false)
+        return (l and frameKey and l[frameKey] == true) and true or false
+    end
+
+    -- Refuses (and says why, in debug) while the player has it locked.
+    function UM:RefusePinned(frameKey)
+        if not self:IsPinned(frameKey) then return false end
+        if RC.DebugPrint then
+            RC:DebugPrint("Mover: '" .. tostring(frameKey) .. "' is locked by the player", "uimover")
+        end
+        return true
+    end
+
+    -- The box's name: "(Hidden)" when its frame was not up, "(locked)"
+    -- when the player locked it.
+    function UM:PaintName(data)
+        local anchor = data and data.anchor
+        if not (anchor and anchor.label) then return end
+        local text = data.displayName or ""
+        if anchor._hiddenName then text = text .. RCL[" |cff888888(Hidden)|r"] end
+        if anchor.frameKey and self:IsPinned(anchor.frameKey) then
+            text = text .. " " .. Hex(RC:GetColor("ui", "accentGold")) .. RCL["(locked)"] .. "|r"
+        end
+        anchor.label:SetText(text)
+        anchor._textsInside = nil
+        LayoutTexts(anchor)
+    end
+
+    function UM:SetPinned(frameKey, on)
+        if not (frameKey and self.frames[frameKey]) then return end
+        local l = ToolList("locked", on and true or false)
+        if l then l[frameKey] = on and true or nil end
+        DropEmpty("locked")
+        self:PaintName(self.frames[frameKey])
+        if self.selectedFrame == frameKey then self:PlaceActions() end
+        if self.groupBar and self.groupBar:IsShown() then self:FillGroupBar() end
+    end
+
+    -- ------------------------------------------------------------ pick several
+    UM.group, UM.groupOrder = {}, {}
+
+    function UM:InGroup(frameKey) return frameKey ~= nil and self.group[frameKey] == true end
+    function UM:GroupCount() return #self.groupOrder end
+
+    local function Repaint(frameKey)
+        local data = UM.frames[frameKey]
+        if data and data.anchor then PaintLock(data) end
+    end
+
+    function UM:GroupAdd(frameKey)
+        if self.group[frameKey] then return end
+        self.group[frameKey] = true
+        self.groupOrder[#self.groupOrder + 1] = frameKey
+        Repaint(frameKey)
+    end
+
+    function UM:GroupRemove(frameKey)
+        if not self.group[frameKey] then return end
+        self.group[frameKey] = nil
+        for i, k in ipairs(self.groupOrder) do
+            if k == frameKey then table.remove(self.groupOrder, i) break end
+        end
+        Repaint(frameKey)
+    end
+
+    function UM:ClearGroup()
+        local was = self.groupOrder or {}
+        self.group, self.groupOrder = {}, {}
+        for _, k in ipairs(was) do Repaint(k) end
+        if self.groupBar then self.groupBar:Hide() end
+    end
+
+    -- Ctrl+click on a box: into the picked set, or out of it again.
+    function UM:GroupClick(frameKey)
+        local data = self.frames[frameKey]
+        if not (data and data.anchor) then return end
+        local sel = self.selectedFrame
+        local sd = sel and self.frames[sel]
+        if #self.groupOrder == 0 and sel and sel ~= frameKey and sd and sd.anchor and sd.anchor:IsShown() then
+            self:GroupAdd(sel)
+        end
+        if self.group[frameKey] then self:GroupRemove(frameKey) else self:GroupAdd(frameKey) end
+        if #self.groupOrder <= 1 then
+            local only = self.groupOrder[1]
+            self:ClearGroup()
+            if only then self:SelectFrame(only) end
+            return
+        end
+        -- (several picked: no single box is "the picked one")
+        self.selectedFrame = nil
+        self:HighlightAnchor(nil)
+        self:PlaceActions()
+        self:FillGroupBar()
+    end
+
+    -- The picked boxes' rects (UI units), first picked first.
+    local function GroupRects()
+        local out = {}
+        for _, key in ipairs(UM.groupOrder) do
+            local data = UM.frames[key]
+            local a = data and data.anchor
+            local l, r, t, b = a and a:GetLeft(), a and a:GetRight(), a and a:GetTop(), a and a:GetBottom()
+            if l and r and t and b and a:IsShown() then
+                out[#out + 1] = { key = key, l = l, r = r, t = t, b = b }
+            end
+        end
+        return out
+    end
+
+    -- One frame moved by (dx, dy) UI units; a locked one stays.
+    local function ShiftBy(frameKey, dx, dy)
+        local data = UM.frames[frameKey]
+        if not (data and data.frame) or UM:IsPinned(frameKey) then return false end
+        if math.abs(dx or 0) < 0.01 and math.abs(dy or 0) < 0.01 then return false end
+        local k = ScaleK(data.frame)
+        local fx, fy
+        if data._pending then
+            fx, fy = data._pending[1], data._pending[2]
+        else
+            fx, fy = FrameCenter(data.frame)
+        end
+        MoveCenter(data, fx + (dx or 0) * k, fy + (dy or 0) * k)
+        return true
+    end
+    UM.ShiftBy = ShiftBy
+
+    function UM:AfterGroupMove()
+        for _, key in ipairs(self.groupOrder) do Repaint(key) end
+        if self.selectedFrame then self:UpdateCoordinateInputs(self.selectedFrame) end
+        self:PlaceActions()
+        if self.groupBar and self.groupBar:IsShown() then self:FillGroupBar() end
+    end
+
+    -- Each picked box's edge (or middle) on the first one picked. -> how
+    -- many moved
+    function UM:AlignGroup(how)
+        local list = GroupRects()
+        if #list < 2 then return 0 end
+        local first = list[1]
+        local cx, cy = (first.l + first.r) / 2, (first.b + first.t) / 2
+        local n = 0
+        self:ChangeMany(function()
+            for i = 2, #list do
+                local it = list[i]
+                local dx, dy = 0, 0
+                if how == "left" then dx = first.l - it.l
+                elseif how == "right" then dx = first.r - it.r
+                elseif how == "center" then dx = cx - (it.l + it.r) / 2
+                elseif how == "top" then dy = first.t - it.t
+                elseif how == "bottom" then dy = first.b - it.b
+                else dy = cy - (it.b + it.t) / 2 end
+                if ShiftBy(it.key, dx, dy) then n = n + 1 end
+            end
+        end)
+        self:AfterGroupMove()
+        return n
+    end
+
+    -- The same gap between each; the two outermost stay. -> how many moved
+    function UM:SpaceGroup(axis)
+        local list = GroupRects()
+        if #list < 3 then return 0 end
+        local lo = axis == "x" and "l" or "b"
+        local hi = axis == "x" and "r" or "t"
+        table.sort(list, function(a, b) return (a[lo] + a[hi]) < (b[lo] + b[hi]) end)
+        local total = list[#list][hi] - list[1][lo]
+        local used = 0
+        for _, it in ipairs(list) do used = used + (it[hi] - it[lo]) end
+        local gap = (total - used) / (#list - 1)
+        local at = list[1][hi] + gap
+        local n = 0
+        self:ChangeMany(function()
+            for i = 2, #list - 1 do
+                local it = list[i]
+                local d = at - it[lo]
+                if axis == "x" then
+                    if ShiftBy(it.key, d, 0) then n = n + 1 end
+                elseif ShiftBy(it.key, 0, d) then
+                    n = n + 1
+                end
+                at = at + (it[hi] - it[lo]) + gap
+            end
+        end)
+        self:AfterGroupMove()
+        return n
+    end
+
+    function UM:NudgeGroup(dx, dy)
+        self:ChangeMany(function()
+            for _, key in ipairs(self.groupOrder) do
+                if not self:IsLocked(key) then ShiftBy(key, dx, dy) end
+            end
+        end)
+        self:AfterGroupMove()
+    end
+
+    -- One of the picked boxes dropped: it lands as a drop does, the rest
+    -- move by as much. One Undo step.
+    function UM:GroupDrop(frameKey, anchor, from)
+        self:ChangeMany(function()
+            self:SaveFramePosition(frameKey, anchor)
+            local ax, ay = FrameCenter(anchor)
+            local dx, dy = ax - from[1], ay - from[2]
+            for _, key in ipairs(self.groupOrder) do
+                if key ~= frameKey then ShiftBy(key, dx, dy) end
+            end
+        end)
+        self:AfterGroupMove()
+    end
+
+    function UM:AllPinned()
+        if #self.groupOrder == 0 then return false end
+        for _, key in ipairs(self.groupOrder) do
+            if not self:IsPinned(key) then return false end
+        end
+        return true
+    end
+
+    function UM:PinGroup(on)
+        for _, key in ipairs(self.groupOrder) do
+            local l = ToolList("locked", on and true or false)
+            if l then l[key] = on and true or nil end
+            self:PaintName(self.frames[key])
+        end
+        DropEmpty("locked")
+        self:FillGroupBar()
+    end
+
+    -- The bar under the hint while several are picked.
+    local GROUP_BTNS = {
+        { "left", "Left", 44, "Line up: left edges", "Each picked box's left edge where the first one picked has it." },
+        { "center", "Center", 54, "Line up: centers", "Each picked box centred across on the first one picked." },
+        { "right", "Right", 48, "Line up: right edges", "Each picked box's right edge where the first one picked has it.", 10 },
+        { "top", "Top", 40, "Line up: tops", "Each picked box's top edge where the first one picked has it." },
+        { "middle", "Middle", 54, "Line up: middles", "Each picked box centred up and down on the first one picked." },
+        { "bottom", "Bottom", 56, "Line up: bottoms", "Each picked box's bottom edge where the first one picked has it.", 10 },
+        { "spacex", "Space across", 92, "Space evenly across", "The same gap between each, left to right. The two outermost stay. (Three or more.)" },
+        { "spacey", "Space down", 84, "Space evenly down", "The same gap between each, top to bottom. The two outermost stay. (Three or more.)", 10 },
+        { "lock", "Lock all", 70, "Lock or unlock them all", "A locked box stays where it is until it is unlocked." },
+        { "done", "Done", 50, "Done", "Stop picking (Escape does the same).", 0 },
+    }
+    function UM:CreateGroupBar()
+        if self.groupBar then return self.groupBar end
+        local bar = CreateFrame("Frame", "WR_UIMoverGroup", UIParent)
+        bar:SetFrameStrata("TOOLTIP")
+        bar:SetFrameLevel(2000)
+        bar:SetHeight(32)
+        bar:EnableMouse(true)
+        bar.bg = FlatFill(bar, GetColor("panelBackground"), 0.97)
+        bar.border = RC.UI:CreateSimpleBorder(bar)
+        RC.UI:UpdateBorderColor(bar.border, RC:GetColor("ui", "accentGold"))
+        bar:Hide()
+        local headerTxt = GetColor("headerText")
+        bar.count = RC:CreateFontString(bar, "OVERLAY", nil, 11)
+        bar.count:SetPoint("LEFT", bar, "LEFT", 10, 0)
+        bar.count:SetTextColor(headerTxt.r, headerTxt.g, headerTxt.b, 1)
+        bar.count:SetText(string.format(RCL["%d picked"], 10))
+        bar.countW = math.ceil(bar.count:GetStringWidth() or 60) + 4
+        bar.b = {}
+        local x = 10 + bar.countW + 10
+        for _, def in ipairs(GROUP_BTNS) do
+            local id = def[1]
+            local b = RC.UI:CreateStyledButton(bar, RCL[def[2]], def[3], 22)
+            b:SetPoint("LEFT", bar, "LEFT", x, 0)
+            x = x + def[3] + 4 + (def[6] or 0)
+            b:SetScript("OnClick", function()
+                if id == "spacex" then UM:SpaceGroup("x")
+                elseif id == "spacey" then UM:SpaceGroup("y")
+                elseif id == "lock" then UM:PinGroup(not UM:AllPinned())
+                elseif id == "done" then UM:ClearGroup()
+                else UM:AlignGroup(id) end
+            end)
+            Tip(b, RCL[def[4]], RCL[def[5]])
+            bar.b[id] = b
+        end
+        bar:SetWidth(x + 6)
+        self.groupBar = bar
+        return bar
+    end
+
+    function UM:FillGroupBar()
+        local n = #self.groupOrder
+        if not (self.isMoving and n > 1) then
+            if self.groupBar then self.groupBar:Hide() end
+            return
+        end
+        local bar = self:CreateGroupBar()
+        bar.count:SetText(string.format(RCL["%d picked"], n))
+        RC.UI:SetButtonText(bar.b.lock, self:AllPinned() and RCL["Unlock all"] or RCL["Lock all"])
+        if RC.UI.SetWidgetEnabled then
+            RC.UI:SetWidgetEnabled(bar.b.spacex, n >= 3)
+            RC.UI:SetWidgetEnabled(bar.b.spacey, n >= 3)
+        end
+        bar:ClearAllPoints()
+        local top = self.top
+        if top and top:IsShown() and top.hint then
+            bar:SetPoint("TOP", top.hint, "BOTTOM", 0, -4)
+        else
+            bar:SetPoint("TOP", UIParent, "TOP", 0, -70)
+        end
+        bar:Show()
+    end
+
+    -- ------------------------------------------------------------ layouts
+    local function CleanName(name)
+        name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if #name > 40 then name = name:sub(1, 40) end
+        return name
+    end
+    UM.CleanLayoutName = CleanName
+
+    local function CopySpot(spot)
+        if type(spot) ~= "table" then return nil end
+        local c = { x = tonumber(spot.x) or 0, y = tonumber(spot.y) or 0, scale = tonumber(spot.scale) }
+        if type(spot.own) == "table" then
+            c.own = {}
+            for i, v in ipairs(spot.own) do c.own[i] = tonumber(v) or 0 end
+        end
+        return c
+    end
+
+    function UM:LayoutNames()
+        local out = {}
+        for name in pairs(ToolList("layouts", false) or {}) do out[#out + 1] = name end
+        table.sort(out, function(a, b) return a:lower() < b:lower() end)
+        return out
+    end
+
+    function UM:HasLayout(name)
+        local l = ToolList("layouts", false)
+        return l ~= nil and l[name] ~= nil
+    end
+
+    -- Every frame's spot now under `name` (new, or over the old). -> true,
+    -- how many; or false, why
+    function UM:SaveLayout(name)
+        name = CleanName(name)
+        if name == "" then return false, RCL["A layout needs a name."] end
+        local old = (ToolList("layouts", false) or {})[name]
+        local spots, n = {}, 0
+        -- (a frame not out now keeps its spot from the layout saved over)
+        if type(old) == "table" and type(old.spots) == "table" then
+            for key, spot in pairs(old.spots) do
+                local d = self.frames[key]
+                if not (d and d.frame) then spots[key] = CopySpot(spot) end
+            end
+        end
+        for key, data in pairs(self.frames) do
+            if data.frame then
+                local spot = CopySpot(Spot(data))
+                if spot then spots[key] = spot n = n + 1 end
+            end
+        end
+        ToolList("layouts", true)[name] = { at = time and time() or 0, spots = spots }
+        return true, n
+    end
+
+    -- Every frame back where `name` has it, as one Undo step. -> how many
+    -- moved; or false, why
+    function UM:LoadLayout(name)
+        local lay = (ToolList("layouts", false) or {})[name]
+        if type(lay) ~= "table" then return false, RCL["There is no layout by that name."] end
+        local n = 0
+        self:ChangeMany(function()
+            for key, spot in pairs(lay.spots or {}) do
+                local d = self.frames[key]
+                if d and d.frame and type(spot) == "table" and not SameSpot(CopySpot(spot), Spot(d)) then
+                    PutBack(d, CopySpot(spot))
+                    n = n + 1
+                end
+            end
+        end)
+        for _, data in pairs(self.frames) do
+            if data.anchor and data.anchor:IsShown() then PaintLock(data) end
+        end
+        if self.selectedFrame then self:UpdateCoordinateInputs(self.selectedFrame) end
+        self:PlaceActions()
+        return n
+    end
+
+    function UM:RenameLayout(old, new)
+        local l = ToolList("layouts", false)
+        new = CleanName(new)
+        if not (l and l[old]) then return false, RCL["There is no layout by that name."] end
+        if new == "" then return false, RCL["A layout needs a name."] end
+        if new == old then return true end
+        if l[new] then return false, RCL["There is already a layout by that name."] end
+        l[new], l[old] = l[old], nil
+        return true
+    end
+
+    function UM:DeleteLayout(name)
+        local l = ToolList("layouts", false)
+        if not (l and l[name]) then return false end
+        l[name] = nil
+        DropEmpty("layouts")
+        return true
+    end
+
+    -- A name or yes / no asked while move mode is up: the shared dialogs
+    -- sit at the DIALOG layer, under the boxes, so the one asked comes up
+    -- to the boxes' layer until it closes.
+    local function OverBoxes(dialog)
+        if not (dialog and dialog.SetFrameStrata) then return end
+        dialog:SetFrameStrata("TOOLTIP")
+        dialog:SetFrameLevel(2300)
+        if not dialog._rcOverBoxes then
+            dialog._rcOverBoxes = true
+            dialog:HookScript("OnHide", function(f)
+                f:SetFrameStrata("DIALOG")
+                f:SetFrameLevel(210)
+            end)
+        end
+    end
+    function UM:DialogUp()
+        local a, b = _G.WRInputDialog, _G.WRConfirmDialog
+        return ((a and a:IsShown() and a:GetFrameStrata() == "TOOLTIP")
+            or (b and b:IsShown() and b:GetFrameStrata() == "TOOLTIP")) and true or false
+    end
+
+    local LAY_W, LAY_PAD, LAY_ROW, LAY_ROWS = 330, 12, 26, 10
+    function UM:CreateLayoutsPanel()
+        if self.layoutsPanel then return self.layoutsPanel end
+        local p = CreateFrame("Frame", "WR_UIMoverLayouts", UIParent)
+        p:SetFrameStrata("TOOLTIP")
+        p:SetFrameLevel(2010)
+        p:SetWidth(LAY_W)
+        p:EnableMouse(true)
+        p.bg = FlatFill(p, GetColor("panelBackground"), 0.97)
+        p.border = RC.UI:CreateSimpleBorder(p)
+        RC.UI:UpdateBorderColor(p.border, GetColor("panelBorder"))
+        p:Hide()
+        p:HookScript("OnShow", function() UM:RefreshTop() end)
+        p:HookScript("OnHide", function() UM:RefreshTop() end)
+
+        local headerTxt = GetColor("headerText")
+        local grayTxt = RC:GetColor("text", "gray")
+        p.title = RC:CreateFontString(p, "OVERLAY", nil, 13)
+        p.title:SetPoint("TOPLEFT", p, "TOPLEFT", LAY_PAD, -LAY_PAD)
+        p.title:SetText(RCL["Layouts"])
+        p.title:SetTextColor(headerTxt.r, headerTxt.g, headerTxt.b, 1)
+        p.close = RC.UI:CreateXCloseButton(p, 16, function() p:Hide() end)
+        p.close:ClearAllPoints()
+        p.close:SetPoint("TOPRIGHT", p, "TOPRIGHT", -8, -8)
+
+        p.about = RC:CreateFontString(p, "OVERLAY", nil, 10)
+        p.about:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -6)
+        p.about:SetWidth(LAY_W - 2 * LAY_PAD)
+        p.about:SetJustifyH("LEFT")
+        p.about:SetWordWrap(true)
+        p.about:SetTextColor(grayTxt.r, grayTxt.g, grayTxt.b, 1)
+        p.about:SetText(RCL["Where every frame is now (and its size), kept under a name for this character. Load puts them all back there; Undo takes that back."])
+
+        local SAVE_W = 76
+        p.name = RC.UI:CreateSearchBox(p, { width = LAY_W - 2 * LAY_PAD - SAVE_W - 6, height = 22,
+            placeholder = RCL["Name for where things are now..."], maxLetters = 40,
+            onChange = function() UM:RefreshLayoutsPanel() end })
+        p.name:SetPoint("TOPLEFT", p.about, "BOTTOMLEFT", 0, -10)
+        p.save = RC.UI:CreateStyledButton(p, RCL["Save"], SAVE_W, 22)
+        p.save:SetPoint("LEFT", p.name, "RIGHT", 6, 0)
+        local function SaveTyped()
+            local name = CleanName(p.name:GetSearchText())
+            if name == "" then return end
+            local done = UM:SaveLayout(name)
+            if done then
+                p.name:ClearSearch()
+                UM:RefreshLayoutsPanel()
+            end
+        end
+        p.save:SetScript("OnClick", SaveTyped)
+        p.name.editBox:HookScript("OnEnterPressed", SaveTyped)
+        p.name.editBox:HookScript("OnEscapePressed", function(eb) eb:ClearFocus() end)
+        Tip(p.save, RCL["Save"], RCL["Keep where every frame is now under this name. A name already in the list is saved over."])
+
+        p.empty = RC:CreateFontString(p, "OVERLAY", nil, 10)
+        p.empty:SetPoint("TOPLEFT", p.name, "BOTTOMLEFT", 0, -12)
+        p.empty:SetWidth(LAY_W - 2 * LAY_PAD)
+        p.empty:SetJustifyH("LEFT")
+        p.empty:SetWordWrap(true)
+        p.empty:SetTextColor(grayTxt.r, grayTxt.g, grayTxt.b, 1)
+        p.empty:SetText(RCL["No layouts yet. Type a name and press Save."])
+
+        p.rows = {}
+        self.layoutsPanel = p
+        return p
+    end
+
+    local function LayoutRow(p, i)
+        local row = p.rows[i]
+        if row then return row end
+        row = CreateFrame("Frame", nil, p)
+        row:SetSize(LAY_W - 2 * LAY_PAD, LAY_ROW - 4)
+        row:SetPoint("TOPLEFT", p.name, "BOTTOMLEFT", 0, -10 - (i - 1) * LAY_ROW)
+        local txt = GetColor("labelText")
+        row.text = RC:CreateFontString(row, "OVERLAY", nil, 11)
+        row.text:SetPoint("LEFT", row, "LEFT", 2, 0)
+        row.text:SetJustifyH("LEFT")
+        row.text:SetWordWrap(false)
+        row.text:SetTextColor(txt.r, txt.g, txt.b, 1)
+        row.del = RC.UI:CreateStyledButton(row, RCL["Delete"], 54, 20)
+        row.del:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+        row.ren = RC.UI:CreateStyledButton(row, RCL["Rename"], 60, 20)
+        row.ren:SetPoint("RIGHT", row.del, "LEFT", -4, 0)
+        row.load = RC.UI:CreateStyledButton(row, RCL["Load"], 46, 20)
+        row.load:SetPoint("RIGHT", row.ren, "LEFT", -4, 0)
+        row.text:SetPoint("RIGHT", row.load, "LEFT", -6, 0)
+        row.load:SetScript("OnClick", function()
+            if row.layout then UM:LoadLayout(row.layout) end
+        end)
+        Tip(row.load, RCL["Load"], RCL["Every frame back where this layout has it. Undo takes it back."])
+        row.ren:SetScript("OnClick", function()
+            local old = row.layout
+            if not old then return end
+            local d = RC.UI:CreateInputDialog(RCL["Rename layout"], RCL["A new name for this layout:"], old, function(text)
+                local ok = UM:RenameLayout(old, text)
+                if not ok then return false end
+                UM:RefreshLayoutsPanel()
+            end)
+            OverBoxes(d)
+        end)
+        row.del:SetScript("OnClick", function()
+            local name = row.layout
+            if not name then return end
+            local d = RC.UI:CreateConfirmDialog(RCL["Delete layout"],
+                string.format(RCL["Delete the layout \"%s\"? The frames stay where they are."], name),
+                function()
+                    UM:DeleteLayout(name)
+                    UM:RefreshLayoutsPanel()
+                end, nil, RCL["Delete"], true)
+            OverBoxes(d)
+        end)
+        p.rows[i] = row
+        return row
+    end
+
+    function UM:RefreshLayoutsPanel()
+        local p = self.layoutsPanel
+        if not (p and p:IsShown()) then return end
+        local names = self:LayoutNames()
+        local typed = CleanName(p.name:GetSearchText())
+        RC.UI:SetButtonText(p.save, (typed ~= "" and self:HasLayout(typed)) and RCL["Save over"] or RCL["Save"])
+        if RC.UI.SetWidgetEnabled then RC.UI:SetWidgetEnabled(p.save, typed ~= "") end
+        local shown = math.min(#names, LAY_ROWS)
+        for i = 1, math.max(shown, #p.rows) do
+            local name = names[i]
+            if i <= shown and name then
+                local row = LayoutRow(p, i)
+                row.layout = name
+                row.text:SetText(name)
+                row:Show()
+            elseif p.rows[i] then
+                p.rows[i].layout = nil
+                p.rows[i]:Hide()
+            end
+        end
+        p.empty:SetShown(#names == 0)
+        local aboutH = math.ceil(p.about:GetStringHeight() or 24)
+        local listH = (#names == 0) and (math.ceil(p.empty:GetStringHeight() or 14) + 12) or (shown * LAY_ROW + 8)
+        p:SetHeight(LAY_PAD + 16 + 6 + aboutH + 10 + 22 + listH + LAY_PAD)
+    end
+
+    function UM:ToggleLayoutsPanel()
+        local p = self:CreateLayoutsPanel()
+        if p:IsShown() then p:Hide() return end
+        p:ClearAllPoints()
+        local top = self.top
+        if top and top:IsShown() and top.layouts then
+            p:SetPoint("TOPRIGHT", top.layouts, "BOTTOMRIGHT", 0, -HINT_H - 4)
+        else
+            p:SetPoint("TOP", UIParent, "TOP", 0, -80)
+        end
+        p:Show()
+        self:RefreshLayoutsPanel()
+    end
+
+    -- ============================================================
     -- KEYS
     -- One keyboard frame, up for the pass: the arrow keys nudge the picked
     -- box (Shift: 10), Ctrl+Z undoes, Escape closes the Frames panel when
@@ -3718,16 +4548,39 @@ local function InitializeUIMover()
     -- ============================================================
     local ARROWS = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
     function UM:OnKey(key)
+        -- (a name being typed, or a question up: those have the keys)
+        if self:DialogUp() then return false end
         if key == "ESCAPE" then
             local p = self.controlPanel
-            if p and p:IsShown() then p:Hide() else self:ExitMoveMode("escape") end
+            local cfg = RC.sidebarConfigFrame
+            if self._configLifted and cfg and cfg:IsShown() then
+                cfg:Hide()
+            elseif self.layoutsPanel and self.layoutsPanel:IsShown() then
+                self.layoutsPanel:Hide()
+            elseif p and p:IsShown() then
+                p:Hide()
+            elseif self:GroupCount() > 0 then
+                self:ClearGroup()
+            else
+                self:ExitMoveMode("escape")
+            end
             return true
         end
         if key == "Z" and IsControlKeyDown and IsControlKeyDown() then
-            self:Undo()
+            if IsShiftKeyDown and IsShiftKeyDown() then self:Redo() else self:Undo() end
+            return true
+        end
+        if key == "Y" and IsControlKeyDown and IsControlKeyDown() then
+            self:Redo()
             return true
         end
         local dir = ARROWS[key]
+        -- (several picked: the arrows move them all)
+        if dir and self:GroupCount() > 1 then
+            local step = (IsShiftKeyDown and IsShiftKeyDown()) and 10 or 1
+            self:NudgeGroup(dir[1] * step, dir[2] * step)
+            return true
+        end
         local data = dir and self.selectedFrame and self.frames[self.selectedFrame]
         if data and data.anchor and data.anchor:IsShown() then
             local step = (IsShiftKeyDown and IsShiftKeyDown()) and 10 or 1
@@ -4109,8 +4962,10 @@ local function InitializeUIMover()
         self:RegisterAddonFrames()
         self:ActivatePreviews()
 
-        -- a new pass: nothing moved yet, nothing filtered
+        -- a new pass: nothing moved yet, nothing filtered, nothing picked
         self.undo, self.entry, self.filterText = {}, {}, ""
+        self.redo = {}
+        self:ClearGroup()
         for frameKey, data in pairs(self.frames) do
             if data.frame then self.entry[frameKey] = Spot(data) end
         end
@@ -4152,15 +5007,13 @@ local function InitializeUIMover()
 
                     if not data.frame:IsShown() then
                         data.anchor:SetAlpha(0.5)
-                        if data.anchor.label then
-                            data.anchor.label:SetText(data.displayName .. RCL[" |cff888888(Hidden)|r"])
-                        end
+                        data.anchor._hiddenName = true
                     else
                         data.anchor:SetAlpha(1)
-                        if data.anchor.label then
-                            data.anchor.label:SetText(data.displayName)
-                        end
+                        data.anchor._hiddenName = nil
                     end
+                    -- (its name, "(Hidden)" and "(locked)": LOCK below)
+                    self:PaintName(data)
                     data.anchor._textsInside = nil
                     LayoutTexts(data.anchor)
                     PaintLock(data)
@@ -4259,8 +5112,14 @@ local function InitializeUIMover()
         if self.editModeButton then self.editModeButton:Hide() end
         if self.top then self.top:Hide() end
         if self.acts then self.acts:Hide() end
+        -- (nothing stays picked; the layouts list goes with the bar; a
+        -- settings window opened from a box stays, on its own layer)
+        self:ClearGroup()
+        self:LiftConfig(false)
+        if self.layoutsPanel then self.layoutsPanel:Hide() end
         self:ApplyKeys()
         self.undo, self.entry = {}, {}
+        self.redo = {}
         self:RestoreHidden()
 
         self:DeactivatePreviews()
@@ -4268,6 +5127,7 @@ local function InitializeUIMover()
         for frameKey, data in pairs(self.frames) do
             if data.anchor then
                 data.anchor:SetAlpha(1)
+                data.anchor._hiddenName = nil
                 if data.anchor.label then
                     data.anchor.label:SetText(data.displayName)
                 end

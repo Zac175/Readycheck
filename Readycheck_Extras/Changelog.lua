@@ -68,6 +68,30 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.19",
+            date = "2026-12-02",
+            title = "Lazy mode cooldowns, a better move mode",
+            sections = {
+                {
+                    type = "added",
+                    items = {
+                        "Gear Manager > Lazy mode: reminders to use your cooldowns, racial and trinkets on bosses, timed so they run out as the boss dies. Pick the pull instead for any of them, or leave one out.",
+                        "Move mode: lock a frame so it cannot be moved by accident.",
+                        "Move mode: Ctrl+click to pick several frames, then line them up, space them out, lock them or drag them together.",
+                        "Move mode: save whole layouts by name, and load, rename or delete them.",
+                        "Move mode: Redo next to Undo (Ctrl+Y or Ctrl+Shift+Z).",
+                        "Move mode: double-click a frame to open its settings.",
+                    },
+                },
+                {
+                    type = "fixed",
+                    items = {
+                        "Move mode: opening a frame's settings no longer leaves move mode.",
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.18",
             date = "2026-12-01",
             title = "Raid gear check, riding and resting sets",

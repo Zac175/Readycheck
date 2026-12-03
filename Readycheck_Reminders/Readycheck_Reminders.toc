@@ -56,6 +56,8 @@ TTK\TTK_Execute.lua
 Trigger\TE_Triggers.lua
 Trigger\TE_Encounters.lua
 Trigger\TE_Reminders.lua
+# Lazy mode's own boss page: your cooldowns timed to the end of the fight
+Trigger\TE_LazyCooldowns.lua
 
 # ---------- TTK display ----------
 # Draws from the model above and is registered with UIMover, so it loads

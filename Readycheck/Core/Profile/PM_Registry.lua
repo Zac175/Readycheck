@@ -219,6 +219,7 @@ RC.SETTINGS = {
     { key = "gearLazy", cat = "gearManager", label = RCL["Lazy mode (boss and trash sets)"] },
     { key = "gearSituations", cat = "gearManager", label = RCL["Riding & resting sets"] },
     { key = "raidInspect", cat = "general", label = RCL["Raid gear check window"] },
+    { key = "moverTools", cat = "general", label = RCL["Move mode locks and layouts"] },
 }
 
 -- Settings that deliberately never export or sync, with the reason. Listed
@@ -642,12 +643,15 @@ RC.SETTING_FIELD_LABELS = RC.SETTING_FIELD_LABELS or {
     ["gearLazy.ask"]             = RCL["Lazy mode: offered in the raid profile picker"],
     ["gearLazy.announce"]        = RCL["Lazy mode: say its swaps in chat"],
     ["gearLazy.picked"]          = RCL["Lazy mode: what was picked for each raid"],
+    ["gearLazy.cds"]             = RCL["Lazy mode: cooldown reminders"],
     ["gearSituations.use"]       = RCL["Riding & resting: on"],
     ["gearSituations.sets"]      = RCL["Riding & resting: the set for each"],
     ["gearSituations.back"]      = RCL["Riding & resting: put the set worn before back on"],
     ["gearSituations.announce"]  = RCL["Riding & resting: say its swaps in chat"],
     ["gearSituations.on"]        = RCL["Riding & resting: which one is on"],
     ["gearSituations.returnTo"]  = RCL["Riding & resting: the set that goes back on"],
+    ["moverTools.locked"]        = RCL["Move mode: locked frames"],
+    ["moverTools.layouts"]       = RCL["Move mode: saved layouts"],
     ["raidInspect.sort"]         = RCL["Raid gear check: sorted by"],
     ["raidInspect.extraSlots"]   = RCL["Raid gear check: count head, legs and shoulders"],
     -- Gear swap retries
@@ -1048,6 +1052,8 @@ RC.SETTING_GROUP_OVERRIDES = RC.SETTING_GROUP_OVERRIDES or {
     ["gearSituations.*"]                 = "settings",
     ["raidInspect.sort"]                 = "settings",
     ["raidInspect.extraSlots"]           = "settings",
+    -- move mode's locks and named layouts are where frames sit
+    ["moverTools.*"]                     = "position",
     -- directions of growth for list frames read as layout to players
     ["raidBuffTracker.growDown"]         = "appearance",
     ["bossDebuffTracker.growDown"]       = "appearance",

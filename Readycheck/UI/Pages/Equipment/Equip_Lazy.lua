@@ -155,5 +155,64 @@ function RC:BuildGearLazyTab(parent, yPos, frame)
         return cy
     end)
 
+    ------------------------------------------------------------------
+    -- 3. cooldown reminders (TE_LazyCooldowns.lua; needs the reminders
+    --    addon, so a build without it has no such card)
+    ------------------------------------------------------------------
+    local LC = RC.LazyCooldowns
+    if LC then
+        yPos = L.Card(parent, yPos, RCL["Cooldown reminders"], function(card, cy)
+            local on = LC.On()
+            cy = L.Check(card, cy, RCL["Remind me to use my cooldowns on bosses"], on, function(v)
+                LC.SetOn(v)
+                Rebuild()
+            end)
+            if not on then
+                return L.Desc(card, cy + 2, RCL["Off. Turn it on and, on any boss in a raid that runs on lazy mode, Readycheck reminds you to use your damage cooldowns, your racial and your trinkets, timed so they run out as the boss dies."])
+            end
+            cy = L.Desc(card, cy + 2, RCL["Each reminder comes up when the boss has about as long left to live as the cooldown lasts, so it runs out as the boss dies. Pick the pull instead for any of them, or leave one out. Your boss pages are not used while lazy mode runs a raid."])
+
+            cy = select(1, L.Slider(card, cy - 2, {
+                label = RCL["Start them this many seconds early"], min = 0, max = 20, step = 1,
+                value = LC.Early(), width = 260,
+                fmt = function(v) return v == 0 and RCL["Right at the end"] or string_format(RCL["%d s early"], v) end,
+                set = function(v) LC.SetEarly(v) end,
+            }))
+
+            local list = LC.Candidates()
+            if #list == 0 then
+                return L.Desc(card, cy, RCL["Nothing to time right now: no damage cooldown you know, no racial for it, and no trinket with a use equipped."])
+            end
+            local WHEN_ITEMS = {
+                { text = RCL["End of the fight"], value = "end" },
+                { text = RCL["On the pull"], value = "pull" },
+                { text = RCL["Don't remind"], value = "off" },
+            }
+            for _, c in ipairs(list) do
+                local icon = card:CreateTexture(nil, "ARTWORK")
+                icon:SetSize(20, 20)
+                icon:SetPoint("TOPLEFT", card, "TOPLEFT", 14, cy - 2)
+                if c.icon then icon:SetTexture(c.icon) end
+                icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                local name = Text(card, 42, cy - 5, c.name or c.id)
+                name:SetWidth(170)
+                name:SetWordWrap(false)
+                local dd = UI:CreateScrollableDropdown(card, 160, "", 10)
+                dd:SetPoint("TOPLEFT", card, "TOPLEFT", 220, cy)
+                local id = c.id
+                dd:SetItems(WHEN_ITEMS, function(value)
+                    LC.SetWhen(id, value)
+                end)
+                Pick(dd, WHEN_ITEMS, LC.When(id))
+                dd._rcLabel = c.name
+                local lasts = c.guessed and string_format(RCL["lasts about %d s"], c.length) or string_format(RCL["lasts %d s"], c.length)
+                local fs = Text(card, 392, cy - 5, lasts, 10, "text", "gray")
+                fs:SetWordWrap(false)
+                cy = cy - 30
+            end
+            return cy - 2
+        end)
+    end
+
     return yPos
 end
