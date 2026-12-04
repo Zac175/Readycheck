@@ -68,6 +68,19 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.20",
+            date = "2026-12-04",
+            title = "World buff board fix",
+            sections = {
+                {
+                    type = "fixed",
+                    items = {
+                        "World buff board (/wb): a character of yours that was played on another computer since it logged out on this one now shows its newer buffs, not the old ones.",
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.19",
             date = "2026-12-02",
             title = "Lazy mode cooldowns, a better move mode",

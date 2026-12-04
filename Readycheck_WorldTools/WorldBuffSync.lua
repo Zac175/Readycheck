@@ -1818,7 +1818,17 @@ local function InitializeWorldBuffSync()
             if existing.buffs then for _ in pairs(existing.buffs) do exN = exN + 1 end end
             local inN = 0
             if buffs then for _ in pairs(buffs) do inN = inN + 1 end end
-            if inN <= exN then return end
+            -- A record of our own is the character's own word at its logout
+            -- and never trades down to hearsay - EXCEPT hearsay that is
+            -- dated, exactly, well after it: then the character has been
+            -- played since (on another computer), and what we wrote at its
+            -- logout here is the stale one. Before, a character that used
+            -- its buffs elsewhere kept them on this account's board until it
+            -- was heard in person. The margin is the longest a relay may
+            -- wait in a queue (an undated one passed on by an older version
+            -- can be that late) plus two minutes.
+            local later = stamped and t > (existing.t or 0) + RELAY_QUEUE_MAX + 120
+            if inN <= exN and not later then return end
         end
         if WB._watchWrites then
             local bn = 0
