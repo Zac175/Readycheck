@@ -213,9 +213,32 @@ function RC:ShowSidebarWBDrops(frame, preserveScroll)
     -- the 124 the column had and was drawn with its ends cut off). From
     -- 130 to 220; a name longer than that is cut with dots and shows whole
     -- under the mouse.
+    -- THE TOON'S OWN NAME (2026-12-11, Zac: "it goes by mesh names and not
+    -- toon names hard to tell who can actually still drop or not"). A row
+    -- is one character, so it is named by the character ("Zaccw", with its
+    -- realm only when that is not yours); the name of the mesh member it
+    -- reports through follows in gray when it says something more.
+    local myRealm = tostring((GetNormalizedRealmName and GetNormalizedRealmName())
+        or (GetRealmName and GetRealmName()) or ""):gsub("%s+", ""):lower()
+    local function Cap(s) return (s:gsub("^%l", string.upper)) end
+    local function ToonName(info)
+        local full = info.name or "?"
+        local base, realm = full:match("^([^-]+)-(.+)$")
+        if not base then return Cap(full) end
+        if realm:gsub("%s+", ""):lower() == myRealm then return Cap(base) end
+        return Cap(base) .. "-" .. Cap(realm)
+    end
+    local gray = self:GetColor("text", "gray")
+    local GRAY = string.format("|cff%02x%02x%02x", math.floor(gray.r * 255 + 0.5),
+        math.floor(gray.g * 255 + 0.5), math.floor(gray.b * 255 + 0.5))
     local function RowLabel(info)
-        if info.isLocal then return (info.name or "?") .. " " .. RCL["(you)"] end
-        return info.label or info.name or "?"
+        local toon = ToonName(info)
+        if info.isLocal then return toon .. " " .. RCL["(you)"] end
+        local mesh = info.label
+        if type(mesh) == "string" and mesh ~= "" and not mesh:lower():find(toon:lower(), 1, true) then
+            return toon .. " " .. GRAY .. "(" .. mesh .. ")|r"
+        end
+        return toon
     end
     local NAME_W = NAME_W
     do

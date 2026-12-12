@@ -30,7 +30,9 @@ local _pms = RC._pms
 
     -- RC.EXPORT_CATEGORIES is derived in PM_Registry.lua from RC.SETTINGS.
 
-    function RC:ExportSelectedSettings(selectedCategoryIds)
+    -- The settings in the chosen categories, as the table an export string
+    -- carries. Shared by the export strings and by Layout Sync.
+    function RC:BuildSettingsExport(selectedCategoryIds)
         if not self.db then return nil end
 
         local keysToExport = {}
@@ -61,6 +63,12 @@ local _pms = RC._pms
                 exportData.data[key] = self.DeepCopy(self.db[key])
             end
         end
+        return exportData
+    end
+
+    function RC:ExportSelectedSettings(selectedCategoryIds)
+        local exportData = self:BuildSettingsExport(selectedCategoryIds)
+        if not exportData then return nil end
 
         local serialized = self:SerializeTableForSettings(exportData)
         if not serialized then return nil end
@@ -110,6 +118,17 @@ local _pms = RC._pms
         local data = self:DeserializeTableForSettings(decoded)
 
         if not data then
+            self:Print(RCL["ERROR: Failed to parse import data"])
+            return false
+        end
+
+        return self:ApplySettingsData(data)
+    end
+
+    -- Puts a settings export (the table an export string carries) onto
+    -- this character. quiet: no chat line on success (Layout Sync reports).
+    function RC:ApplySettingsData(data, quiet)
+        if type(data) ~= "table" then
             self:Print(RCL["ERROR: Failed to parse import data"])
             return false
         end
@@ -184,7 +203,9 @@ local _pms = RC._pms
         end
 
         local skipInfo = skipped > 0 and (", " .. skipped .. " skipped") or ""
-        self:Print(RCL["Imported "] .. imported .. RCL[" setting categories"] .. skipInfo .. sourceInfo)
+        if not quiet then
+            self:Print(RCL["Imported "] .. imported .. RCL[" setting categories"] .. skipInfo .. sourceInfo)
+        end
 
         return true
     end
@@ -988,6 +1009,36 @@ local _pms = RC._pms
 
         return false, RCL["That string cannot be imported."], res
     end
+
+    -- Layout Sync: Readycheck's settings as one part of a layout. Layout
+    -- Sync reads the global list whether it loads before or after
+    -- Readycheck; without it installed the entry is never read. A layout
+    -- carries every setting an export string can carry, except what is
+    -- this character's own: its gear sets, gear manager, trinket swap and
+    -- raid configs.
+    local OWN_CATEGORIES = { gearSets = true, gearManager = true, trinketSwap = true, raidProfiles = true }
+    LayoutSyncProviders = LayoutSyncProviders or {}
+    LayoutSyncProviders[#LayoutSyncProviders + 1] = {
+        id = "Readycheck",
+        label = "Readycheck",
+        desc = "Readycheck's settings (not this character's gear sets, gear manager, trinket swap or raid configs)",
+        addon = "Readycheck",
+        sv = "ReadycheckDB",
+        Capture = function()
+            local ids = {}
+            for _, cat in ipairs(RC.EXPORT_CATEGORIES or {}) do
+                if not cat.retired and not OWN_CATEGORIES[cat.id] then ids[#ids + 1] = cat.id end
+            end
+            local export = RC:BuildSettingsExport(ids)
+            return export and { data = export.data } or nil
+        end,
+        Apply = function(t)
+            if type(t) ~= "table" or type(t.data) ~= "table" then return false, "no Readycheck settings in it" end
+            local ok = RC:ApplySettingsData({ addon = "Readycheck", type = "settings", data = t.data }, true)
+            if not ok then return false, "Readycheck could not use these settings" end
+            return true, nil, true
+        end,
+    }
 
     C_Timer.After(2, function()
         if not ReadycheckDB or not ReadycheckDB.characters then

@@ -68,6 +68,19 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.21",
+            date = "2026-12-11",
+            title = "World buff drops by name",
+            sections = {
+                {
+                    type = "fixed",
+                    items = {
+                        "World Buff Drops: each row now shows the character's name, with the group it came from beside it, so you can tell who can still drop a buff.",
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.20",
             date = "2026-12-04",
             title = "World buff board fix",
