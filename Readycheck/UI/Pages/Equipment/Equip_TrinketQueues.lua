@@ -151,23 +151,36 @@ local C, GetCardBg, GetTabHoverBg, TEXT = _seq.C, _seq.GetCardBg, _seq.GetTabHov
             return
         end
 
-        local tmLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded
-                and C_AddOns.IsAddOnLoaded("TrinketMenu"))
-            or (IsAddOnLoaded and IsAddOnLoaded("TrinketMenu"))
-            or (_G.TrinketMenu ~= nil)
+        -- TrinketMenu alongside: say exactly how the two stand. Its Auto
+        -- queue on for a slot means Readycheck leaves that slot to it
+        -- (RC:TrinketSlotLeftToTrinketMenu); off, there is nothing to fix.
+        local tmLoaded, tmTop, tmBottom = self:TrinketMenuState()
         if tmLoaded then
             local warnCard = self:CreateSettingsCard(parent, yPos, RCL["TrinketMenu detected"])
             local warnText = self:CreateFontString(warnCard, "OVERLAY", nil, 10)
             warnText:SetPoint("TOPLEFT", warnCard, "TOPLEFT", 14, -35)
             warnText:SetPoint("RIGHT", warnCard, "RIGHT", -14, 0)
             warnText:SetJustifyH("LEFT")
-            warnText:SetText(RCL["The TrinketMenu addon also swaps trinkets automatically. "]
-                .. RCL["Two automatic swappers will fight over the same slots - use "]
-                .. RCL["auto-queues in only one of them."])
-            do local _c = RC:GetColor("text", "warning") or { r = 1, g = 0.8, b = 0.2 }
-                warnText:SetTextColor(_c.r, _c.g, _c.b) end
-            warnCard:SetContentHeight(70)
-            yPos = yPos - 78
+            local fix = RCL["Only one addon can run a trinket slot - two undo each other's swaps - so Readycheck's auto-swap leaves it to TrinketMenu. To have Readycheck swap it, turn Auto queue off for it in TrinketMenu. The page reads this when it opens."]
+            if tmTop and tmBottom then
+                warnText:SetText(RCL["TrinketMenu's Auto queue is on for both trinket slots. "] .. fix)
+            elseif tmTop then
+                warnText:SetText(RCL["TrinketMenu's Auto queue is on for the top trinket slot. "] .. fix)
+            elseif tmBottom then
+                warnText:SetText(RCL["TrinketMenu's Auto queue is on for the bottom trinket slot. "] .. fix)
+            else
+                warnText:SetText(RCL["TrinketMenu's Auto queue is off for both trinket slots, so the two addons do not get in each other's way. A trinket you click in its menu counts as your own pick: Readycheck leaves it on until it has been used."])
+            end
+            if tmTop or tmBottom then
+                local _c = RC:GetColor("text", "warning") or { r = 1, g = 0.8, b = 0.2 }
+                warnText:SetTextColor(_c.r, _c.g, _c.b)
+            else
+                warnText:SetTextColor(TEXT.gray[1], TEXT.gray[2], TEXT.gray[3])
+            end
+            local textH = math.ceil(warnText:GetStringHeight() or 0)
+            local cardH = math.max(70, 44 + textH)
+            warnCard:SetContentHeight(cardH)
+            yPos = yPos - cardH - 8
         end
 
         RC.trinketSwapTab = RC.trinketSwapTab or "behavior"

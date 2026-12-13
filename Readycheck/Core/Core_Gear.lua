@@ -255,6 +255,26 @@ function RC:EquipGearSet(setName)
     return false
 end
 
+-- TrinketMenu (another addon) has an automatic queue of its own for each
+-- trinket slot. Two addons cannot both run a slot: each undoes the
+-- other's swap. This reads how TrinketMenu is set - and changes nothing
+-- of its: whether it is loaded, and whether its Auto queue is running the
+-- top (13) and the bottom (14) trinket slot right now (on and not paused).
+function RC:TrinketMenuState()
+    local tm = _G.TrinketMenu
+    local loaded = type(tm) == "table"
+        or (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("TrinketMenu"))
+        or (IsAddOnLoaded and IsAddOnLoaded("TrinketMenu"))
+    if not loaded then return false, false, false end
+    local q = _G.TrinketMenuQueue
+    local on = type(q) == "table" and type(q.Enabled) == "table" and q.Enabled or nil
+    local paused = type(tm) == "table" and type(tm.PausedQueue) == "table" and tm.PausedQueue or nil
+    local function Runs(which)
+        return (on and on[which] and not (paused and paused[which])) and true or false
+    end
+    return true, Runs(0), Runs(1)
+end
+
 function RC:FastEquipItem(item, invSlot)
     if not item or item == 0 or not invSlot then return false end
     if InCombatLockdown() then return false end

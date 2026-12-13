@@ -171,6 +171,7 @@ RC.SETTINGS = {
     { key = "gearUseRevert", cat = "gearManager", label = RCL["Revert after use"] },
     { key = "itemEnchantPreference", cat = "gearManager", label = RCL["Enchant preference"] },
     { key = "speedSwapTargets", cat = "gearManager", label = RCL["Speed swap targets"] },
+    { key = "speedSwapOptIn", cat = "gearManager", label = RCL["Speed swap trinkets turned on"] },
     { key = "gearSwapRetry", cat = "gearManager", label = RCL["Boss gear swap retries"] },
     -- Gear Sets
     { key = "gearSets", cat = "gearSets", label = RCL["Gear sets"] },
@@ -833,6 +834,7 @@ RC.SETTING_OPAQUE_PATHS = RC.SETTING_OPAQUE_PATHS or {
     gearButtonPositions  = true,
     gearPinnedButtons    = true,
     speedSwapTargets     = true,
+    speedSwapOptIn       = true,
     smartMacros          = true,
     smartKeysAuto        = true,
     raidProfiles         = true,   -- raid & boss configs

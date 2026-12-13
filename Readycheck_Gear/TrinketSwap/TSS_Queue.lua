@@ -194,9 +194,15 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             local currentItemId = GetInventoryItemID("player", inventorySlot)
             local slotKey = SLOT_KEYS[slotNumber]
             local queue = self:GetRankedQueue(slotNumber)
+            -- A slot TrinketMenu's own Auto queue runs is left to it: no
+            -- pick is made for it here, and (below) its trinket is not
+            -- taken for the other slot. A forced pass is the player's ask.
+            local otherLeft = not forceSwap and self:TrinketSlotLeftToTrinketMenu(slotNumber == 1 and 2 or 1)
 
             if not queue or #queue == 0 then
                 self:DebugPrint("Slot " .. slotNumber .. ": no queue", "trinket")
+            elseif not forceSwap and self:TrinketSlotLeftToTrinketMenu(slotNumber) then
+                self:DebugPrint("Slot " .. slotNumber .. ": left to TrinketMenu's Auto queue - config equip skipped", "trinket")
             elseif self:IsBossTrinketLocked(slotNumber) then
                 -- Boss gear swap owns this slot while the boss is alive; this
                 -- path goes through EquipTrinketById which bypasses the
@@ -232,7 +238,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                         if qId == currentItemId and pri > currentPriority then currentPriority = pri end
 
                         local inBags = self:FindTrinketInBags(qId) ~= nil
-                        local inOtherSlot = (qId == otherItemId) and not otherQueued
+                        local inOtherSlot = (qId == otherItemId) and not otherQueued and not otherLeft
 
                         if inBags or inOtherSlot then
                             local skipDueToCD = false

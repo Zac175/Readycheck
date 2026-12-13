@@ -164,18 +164,35 @@ local _seq = RC._seq
             return out
         end
 
-        local itCard = self:CreateSettingsCard(parent, yPos, RCL["Items"])
-        local cy = -32
         self.db.speedSwapTargets = self.db.speedSwapTargets or {}
-        for _, entry in ipairs(self.speedSwapItems or {}) do
+        -- One item's row on `itCard` at height `cy`: its icon and name, the
+        -- item its slot goes back to, and (when carried with more than one
+        -- enchant) which copy. tick = true: a tick box first - the row's
+        -- item is one that is off until ticked (db.speedSwapOptIn).
+        local function ItemRow(itCard, entry, cy, tick)
+            local x = 14
+            if tick then
+                self.db.speedSwapOptIn = self.db.speedSwapOptIn or {}
+                local on = self.UI:CreateCheckbox(itCard, "", self.db.speedSwapOptIn[entry.id] == true)
+                on:SetPoint("TOPLEFT", itCard, "TOPLEFT", x, cy + 1)
+                on:SetScript("OnClick", function()
+                    local v = on:GetChecked() and true or false
+                    self.db.speedSwapOptIn[entry.id] = v or nil
+                    self:ForceCheckboxUpdate(on, v)
+                    -- (the watcher listens only while a tracked item is worn)
+                    if RC.UpdateGearUseRevertReg then RC.UpdateGearUseRevertReg() end
+                    self:SaveConfigurationToProfile()
+                end)
+                x = x + 24
+            end
             local ic = itCard:CreateTexture(nil, "ARTWORK")
             ic:SetSize(18, 18)
-            ic:SetPoint("TOPLEFT", itCard, "TOPLEFT", 14, cy)
+            ic:SetPoint("TOPLEFT", itCard, "TOPLEFT", x, cy)
             ic:SetTexture(GetItemIcon and GetItemIcon(entry.id)
                 or "Interface\\Icons\\INV_Misc_QuestionMark")
             local nf = self:CreateFontString(itCard, "OVERLAY", nil, 11)
-            nf:SetPoint("TOPLEFT", itCard, "TOPLEFT", 39, cy - 3)
-            nf:SetWidth(150)
+            nf:SetPoint("TOPLEFT", itCard, "TOPLEFT", x + 25, cy - 3)
+            nf:SetWidth(tick and 126 or 150)
             nf:SetJustifyH("LEFT")
             nf:SetWordWrap(false)
             local wornNow = false
@@ -226,10 +243,34 @@ local _seq = RC._seq
                     self:SaveConfigurationToProfile()
                 end)
             end
-            cy = cy - 30
+        end
+
+        local itCard = self:CreateSettingsCard(parent, yPos, RCL["Items"])
+        local cy = -32
+        for _, entry in ipairs(self.speedSwapItems or {}) do
+            if not entry.optIn then
+                ItemRow(itCard, entry, cy)
+                cy = cy - 30
+            end
         end
         itCard:SetContentHeight(math.abs(cy) + 6)
         yPos = yPos - itCard:GetHeight() - 10
+
+        -- The engineering trinkets: off until ticked. They share their
+        -- slots with the trinket auto-swap, and they give no buff, so a
+        -- ticked one goes back the moment it is used.
+        local trCard = self:CreateSettingsCard(parent, yPos, RCL["Engineering trinkets"])
+        local ty = -32
+        for _, entry in ipairs(self.speedSwapItems or {}) do
+            if entry.optIn then
+                ItemRow(trCard, entry, ty, true)
+                ty = ty - 30
+            end
+        end
+        local trY = RC.UI:CreateHelpLine(trCard, 14, ty - 2, RCL["Tick one and its trinket slot goes back as soon as it is used - to your pick, or to the trinket worn before it. Used in a fight, it goes back when the fight ends: trinkets cannot be changed in combat. Tick it before you put the trinket on, or pick what it goes back to."],
+            { short = RCL["Ticked: the slot goes back as soon as the trinket is used (after the fight, if used in one)."], title = RCL["Engineering trinkets"] })
+        trCard:SetContentHeight(math.abs(trY))
+        yPos = yPos - trCard:GetHeight() - 10
 
         self:UpdateSidebarScrollbar(frame)
     end

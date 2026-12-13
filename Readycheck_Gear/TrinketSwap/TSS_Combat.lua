@@ -51,6 +51,30 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         end
     end
 
+    -- (2026-12-12, a user: "my trinket auto swapping doesn't work, but maybe
+    -- cause it's conflicting with trinketmenu") TrinketMenu's own Auto
+    -- queue runs this slot (1 top, 2 bottom): the auto-swap leaves the
+    -- slot to it. Two addons swapping one slot undo each other without
+    -- end - Readycheck put its trinket on, TrinketMenu put its own back,
+    -- and Readycheck took that for the player's pick and stopped, with
+    -- nothing saying why. Now it stands aside from the start and says so,
+    -- once a session for each slot. Swaps asked for outright (a boss's
+    -- trinket, the death swap) are not held back.
+    function RC:TrinketSlotLeftToTrinketMenu(slotNumber)
+        local _, top, bottom = self:TrinketMenuState()
+        if not ((slotNumber == 1 and top) or (slotNumber == 2 and bottom)) then return false end
+        local system = self.trinketSwapSystem
+        system.trinketMenuSaid = system.trinketMenuSaid or {}
+        if not system.trinketMenuSaid[slotNumber] then
+            system.trinketMenuSaid[slotNumber] = true
+            self:DebugPrint("Slot " .. slotNumber .. ": TrinketMenu's Auto queue runs it - auto-swap stands aside", "trinket")
+            self:Print(slotNumber == 1
+                and RCL["TrinketMenu's Auto queue is on for your top trinket slot, so Readycheck's trinket auto-swap leaves that slot to it. To have Readycheck swap it, turn Auto queue off for that slot in TrinketMenu."]
+                or RCL["TrinketMenu's Auto queue is on for your bottom trinket slot, so Readycheck's trinket auto-swap leaves that slot to it. To have Readycheck swap it, turn Auto queue off for that slot in TrinketMenu."])
+        end
+        return true
+    end
+
     function RC:ProcessTrinketRotation(slotNumber)
         local Profiler = RC.Profiler
         if Profiler then Profiler:StartTiming("TrinketRotation") end
@@ -59,6 +83,10 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         local slotKey = SLOT_KEYS[slotNumber]
 
         if InCombatLockdown() or system.ourSwapInProgress or not system.combatStateStable then
+            if Profiler then Profiler:StopTiming("TrinketRotation") end
+            return
+        end
+        if self:TrinketSlotLeftToTrinketMenu(slotNumber) then
             if Profiler then Profiler:StopTiming("TrinketRotation") end
             return
         end
@@ -690,7 +718,9 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             local swapBackHeld = swapBack and swapBack.item == currentItemId
                 and ((swapBack.prev or 0) ~= 0
                      or (self.db.speedSwapTargets and self.db.speedSwapTargets[swapBack.item]))
-            if currentItemId and self:IsNonQueueTrinketPinned(slotNumber, currentItemId) then
+            if self:TrinketSlotLeftToTrinketMenu(slotNumber) then
+                -- (said once, by the function)
+            elseif currentItemId and self:IsNonQueueTrinketPinned(slotNumber, currentItemId) then
                 self:DebugPrint("InitialEquip: slot " .. slotNumber .. " has pinned non-queue trinket " .. currentItemId .. " - skipping", "trinket")
             elseif swapBackHeld then
                 -- The on-use swap-back owns this slot until it puts the

@@ -272,16 +272,6 @@ function RC:ApplyRaidFlavor()
     self._raidSample = src.sample
     SetRaidMenu(src.raids)
 
-    -- a version whose raids are now listed runs the raid features
-    -- (Forever's are switched off only until its list is filled in)
-    for _, f in ipairs(self.FEATURE_FLAVORS or {}) do
-        if f.raidList and f.off and f.off[flavor] then
-            local off = {}
-            for k, v in pairs(f.off) do if k ~= flavor then off[k] = v end end
-            f.off = next(off) and off or nil
-        end
-    end
-
     local hooks = self._raidFlavorHooks
     self._raidFlavorHooks = nil
     for _, fn in ipairs(hooks or {}) do

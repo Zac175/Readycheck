@@ -68,6 +68,28 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.22",
+            date = "2026-12-12",
+            title = "WoW Forever's raids, and trinkets that go back after use",
+            titles = { era = "Trinkets that go back after use", tbc = "Trinkets that go back after use" },
+            sections = {
+                {
+                    type = "added",
+                    items = {
+                        { "Raids: WoW Forever's raids - The Barrow Deeps, Hyjal Summit and Onyxia's Lair - are in the raid setups, with every boss.", only = "forever" },
+                        { "Consumables: the WoW Forever list is brought up to date with what raids use now.", only = "forever" },
+                        "On-Use Gear Swaps: Gnomish Battle Chicken and Arcanite Dragonling. Tick one and its slot goes back to the trinket worn before as soon as it is used (after the fight, if used in one). Off until you tick it.",
+                    },
+                },
+                {
+                    type = "fixed",
+                    items = {
+                        "Trinket auto-swap next to TrinketMenu: if TrinketMenu's Auto queue is on for a trinket slot, Readycheck leaves that slot to it and says so, instead of quietly stopping. The Trinket Manager page tells you which slot.",
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.21",
             date = "2026-12-11",
             title = "World buff drops by name",
@@ -1690,14 +1712,16 @@ local function InitializeChangelog()
         return true
     end
     function RC.Changelog:BuildShown()
-        local flavor = (RC.Flavor and RC:Flavor()) or "era"
+        -- (no game version to go by - the release notes are written outside
+        -- the game - means the history as written: every line, main titles)
+        local flavor = RC.Flavor and RC:Flavor()
         local out = {}
         for _, v in ipairs(self.allVersions) do
             local secs = {}
             for _, sec in ipairs(v.sections or {}) do
                 local items = {}
                 for _, item in ipairs(sec.items or {}) do
-                    if self.Relevant(item, flavor) then
+                    if flavor == nil or self.Relevant(item, flavor) then
                         items[#items + 1] = type(item) == "table" and item[1] or item
                     end
                 end
@@ -1705,7 +1729,7 @@ local function InitializeChangelog()
             end
             if #secs > 0 then
                 out[#out + 1] = { version = v.version, date = v.date,
-                    title = (type(v.titles) == "table" and v.titles[flavor]) or v.title, sections = secs }
+                    title = (flavor and type(v.titles) == "table" and v.titles[flavor]) or v.title, sections = secs }
             end
         end
         self.versions = out

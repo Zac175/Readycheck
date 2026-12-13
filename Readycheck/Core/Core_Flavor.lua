@@ -129,11 +129,9 @@ end
 -- and raids" (warcraft.wiki.gg, World of Warcraft: Forever).
 local WB_TBC  = RCL["Classic Era world buffs stop working above level 63 on TBC"]
 local WB_FOREVER = RCL["Forever removes world buffs inside dungeons and raids, so there is nothing to time or keep for a raid"]
--- Forever's raids (Barrow Deeps, Hyjal Summit, Onyxia's Lair) open on
--- 9 December 2026 (warcraft.wiki.gg); RC:ApplyRaidFlavor drops these once
--- Forever's list is filled in
-local RAIDS_LATER = { forever = RCL["Forever's raids open on 9 December and aren't in Readycheck yet"] }
-local RAIDS_LATER_KIND = { forever = "not_there" }
+-- (Forever's raids - the Barrow Deeps, Hyjal Summit, Onyxia's Lair -
+-- opened on 9 December 2026 and are listed in RaidConfigsForever.lua, so
+-- the raid features below run on every game version.)
 local HEALTH  = RCL["Forever hides enemy health from addons in combat"]
 local DEBUFFS = RCL["Forever hides enemy debuffs from addons in combat"]
 local MSG     = RCL["Forever blocks addon messages inside instances; sync waits until you leave"]
@@ -159,10 +157,9 @@ RC.FEATURE_FLAVORS = {
       kind = { tbc = "not_there", forever = "not_needed" },
       pages = { "boon_reminder" } },
     { id = "raid_configs", name = RCL["Raid boss and trash configs (each game version's raids) and their ability reminders"],
-      off = RAIDS_LATER, kind = RAIDS_LATER_KIND, raidList = true,
       pages = { "raids", "mc", "bwl", "aq40", "naxx", "remote_raid_cfg" },
       cmds = { "sim", "simulate", "stopsim", "gearsim", "encounter", "raidprofdump" } },
-    { id = "boss_notes", name = RCL["Boss and trash notes"], off = RAIDS_LATER, kind = RAIDS_LATER_KIND, raidList = true,
+    { id = "boss_notes", name = RCL["Boss and trash notes"],
       pages = { "boss_notes" }, cmds = { "notesdump", "notesadopt" } },
     { id = "polarity", name = RCL["Polarity mode (Thaddius, Sapphiron)"],
       off = { tbc = RCL["Thaddius and Sapphiron are in Classic Era's Naxxramas, which TBC does not have"],
@@ -170,11 +167,11 @@ RC.FEATURE_FLAVORS = {
       kind = { tbc = "not_there", forever = "not_there" }, cmds = { "polarity" } },
     -- counts trash kills from the combat log: off on Forever for good
     { id = "raid_route", name = RCL["Raid route (per-pull steps, gear sets, trinkets, reminders)"],
-      off = { forever = RCL["the kill steps need the combat log, which Forever does not give addons (and Forever's raids open on 9 December)"] },
+      off = { forever = RCL["the kill steps need the combat log, which Forever does not give addons"] },
       kind = CANT, cmds = { "routever", "routedebug" } },
-    { id = "boss_gear_target", name = RCL["Boss gear set when you target the boss"], off = RAIDS_LATER, kind = RAIDS_LATER_KIND, raidList = true },
-    { id = "boss_gear_kill", name = RCL["Boss gear set after the kill"], off = RAIDS_LATER, kind = RAIDS_LATER_KIND, raidList = true },
-    { id = "boss_gear_prompt", name = RCL["Ask which gear set to wear after a kill"], off = RAIDS_LATER, kind = RAIDS_LATER_KIND, raidList = true },
+    { id = "boss_gear_target", name = RCL["Boss gear set when you target the boss"] },
+    { id = "boss_gear_kill", name = RCL["Boss gear set after the kill"] },
+    { id = "boss_gear_prompt", name = RCL["Ask which gear set to wear after a kill"] },
     -- Classic Era's limit is 32. Zac: TBC and Forever have no buff limit
     -- you reach, so nothing is pushed off there and there is nothing to
     -- count, measure or warn about (saved measurements stay as they are).

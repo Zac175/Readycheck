@@ -903,8 +903,34 @@ initFrame:SetScript("OnEvent", function()
             table.insert(RC.speedSwapItems, { id = 23824, name = "Rocket Boots Xtreme" })
             table.insert(RC.speedSwapItems, { id = 35581, name = "Rocket Boots Xtreme Lite" })
         end
-        local REVERT_ITEMS = {}
-        for _, e in ipairs(RC.speedSwapItems) do REVERT_ITEMS[e.id] = true end
+        -- (2026-12-12, Tronlegacy via Zac: "a setting ... for gnomish chicken
+        -- and arcanite dragonling ... go back to whatever trinket was on
+        -- before them as soon as they're used") Two trinkets, OFF until
+        -- ticked on the page (optIn; db.speedSwapOptIn[id] = true): they
+        -- sit in the slots the trinket auto-swap also runs, and nobody
+        -- who used them before asked for them to leave on their own.
+        -- They summon and give no buff, so there is nothing to wait for:
+        -- the slot goes back at once (after the fight when used in one -
+        -- trinkets cannot be changed in combat).
+        table.insert(RC.speedSwapItems, { id = 10725, name = "Gnomish Battle Chicken", optIn = true })
+        table.insert(RC.speedSwapItems, { id = 16022, name = "Arcanite Dragonling", optIn = true })
+        local ENTRY = {}
+        for _, e in ipairs(RC.speedSwapItems) do ENTRY[e.id] = e end
+        -- is this item one whose use sends its slot back? (an opt-in one
+        -- only once it is ticked)
+        local function Tracked(id)
+            local e = id and ENTRY[id]
+            if not e then return false end
+            if not e.optIn then return true end
+            local on = RC.db and RC.db.speedSwapOptIn
+            return (on and on[id]) and true or false
+        end
+        RC.SpeedSwapTracked = Tracked
+        -- an item known to give no buff (DB_Raids: buff length 0)
+        local function NoBuff(id)
+            local d = RC.trinketBuffDurations
+            return (d and id and d[id] == 0) and true or false
+        end
 
         local lastKnown = {}   -- slot -> worn item id
         local watches   = {}   -- slot -> { slot, item, armT, itemSpellId, spellId, expiry, ticker, timer }
@@ -925,7 +951,7 @@ initFrame:SetScript("OnEvent", function()
         local function AnyTrackedWorn()
             for slot = 1, 19 do
                 local id = GetInventoryItemID("player", slot)
-                if id and REVERT_ITEMS[id] then return true end
+                if id and Tracked(id) then return true end
             end
             return false
         end
@@ -965,7 +991,7 @@ initFrame:SetScript("OnEvent", function()
             slot = tonumber(slot)
             if not slot or slot < 1 or slot > 19 then return end
             local id = GetInventoryItemID("player", slot)
-            if not id or not REVERT_ITEMS[id] then return end
+            if not id or not Tracked(id) then return end
             RC.lastGearUseSlot = slot
             RC.lastGearUseTime = GetTime()
         end
@@ -976,7 +1002,7 @@ initFrame:SetScript("OnEvent", function()
             if not id and GetItemInfoInstant then
                 id = select(1, GetItemInfoInstant(item))
             end
-            if not id or not REVERT_ITEMS[id] then return end
+            if not id or not Tracked(id) then return end
             for s = 1, 19 do
                 if GetInventoryItemID("player", s) == id then
                     NoteUseSlot(s)
@@ -1078,6 +1104,23 @@ initFrame:SetScript("OnEvent", function()
                     .. " (no previous item, no configured target)", "gear")
                 return
             end
+            -- A trinket slot (13 / 14): the trinket auto-swap runs there too.
+            if slot == 13 or slot == 14 then
+                -- the trinket to restore now sits in the other trinket
+                -- slot (the auto-swap moved it): equipping it here would
+                -- only trade the two places
+                local other = (slot == 13) and 14 or 13
+                if GetInventoryItemID("player", other) == target then
+                    ClearRecord(slot)
+                    RC:DebugPrint("Swapback skipped: item " .. target .. " is already worn in the other trinket slot", "gear")
+                    return
+                end
+                -- this is Readycheck's own swap, not the player's: the
+                -- auto-swap must not read it as a manual pick and pin it
+                local sys = RC.trinketSwapSystem
+                local st = sys and sys.trinketStates and sys.trinketStates["slot" .. (slot - 12)]
+                if st then st.expectedItemId = target end
+            end
             -- The record stays until PLAYER_EQUIPMENT_CHANGED shows the
             -- slot holding something else, so an equip that silently fails
             -- (item not in bags) is tried again on the next use or, while
@@ -1173,6 +1216,15 @@ initFrame:SetScript("OnEvent", function()
                 if not sp[slot] then sp[slot] = { item = worn, prev = 0 } end
                 sp[slot].used = true
             end
+            if NoBuff(worn) then
+                -- nothing to wait for: straight back (DoRevert holds it
+                -- to combat end when it cannot be done now)
+                StopWatch(slot)
+                RC:DebugPrint("Swapback: item " .. tostring(worn) .. " in slot " .. slot
+                    .. " gives no buff - going back now" .. (why and (" (" .. why .. ")") or ""), "gear")
+                DoRevert(slot, "used, no buff to wait for")
+                return
+            end
             ArmWatch(slot, worn, GetTime())
             RC:DebugPrint("Swapback: watching slot " .. slot .. " after use of item "
                 .. tostring(worn) .. (why and (" (" .. why .. ")") or ""), "gear")
@@ -1185,7 +1237,7 @@ initFrame:SetScript("OnEvent", function()
             local out = {}
             for s = 1, 19 do
                 local worn = GetInventoryItemID("player", s)
-                if worn and REVERT_ITEMS[worn] then
+                if worn and Tracked(worn) then
                     local _, isid = GetItemSpell(worn)
                     if not isid or isid == spellId then out[#out + 1] = s end
                 end
@@ -1207,9 +1259,15 @@ initFrame:SetScript("OnEvent", function()
                 local worn = lastKnown[slot]
                 if not rec or not rec.item or worn ~= rec.item then
                     sp[slot] = nil
+                elseif not Tracked(rec.item) then
+                    sp[slot] = nil   -- (an opt-in item unticked since)
                 elseif rec.used and not watches[slot] and Enabled() then
                     local start = CooldownStart(slot)
-                    if start > 0 then
+                    if start > 0 and NoBuff(rec.item) then
+                        RC:DebugPrint("Swapback: slot " .. slot .. " item " .. rec.item
+                            .. " was used before login and gives no buff - going back now", "gear")
+                        DoRevert(slot, "used before login")
+                    elseif start > 0 then
                         ArmWatch(slot, rec.item, start)
                         RC:DebugPrint("Swapback: slot " .. slot .. " item " .. rec.item
                             .. " is on cooldown after login - resuming watch", "gear")
@@ -1218,7 +1276,7 @@ initFrame:SetScript("OnEvent", function()
             end
             for slot = 1, 19 do
                 local worn = lastKnown[slot]
-                if worn and REVERT_ITEMS[worn] and not sp[slot] then
+                if worn and Tracked(worn) and not sp[slot] then
                     sp[slot] = { item = worn, prev = 0 }
                 end
             end
@@ -1234,10 +1292,10 @@ initFrame:SetScript("OnEvent", function()
                 local sp = Pending()
                 if sp and new ~= old then
                     local rec = sp[slot]
-                    if new and REVERT_ITEMS[new] then
+                    if new and Tracked(new) then
                         if rec and rec.item == new then
                             -- already recorded (login-time echo); keep it
-                        elseif rec and old and REVERT_ITEMS[old] then
+                        elseif rec and old and Tracked(old) then
                             rec.item, rec.used = new, nil   -- tracked item swapped for another; keep prev
                         elseif Enabled() then
                             sp[slot] = { item = new, prev = old or 0 }

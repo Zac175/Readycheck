@@ -1574,6 +1574,9 @@ RC.encounterAddPhases = {
         },
         gearUseRevert = true,
         speedSwapTargets = {},
+        -- On-Use Gear Swaps: the items that are off until ticked (the two
+        -- engineering trinkets), [itemId] = true
+        speedSwapOptIn = {},
         gearSwapRetry = { attempts = 3, interval = 1.0, warn = true },
         -- gear by spec and stance / form, every class
         -- (Readycheck_Gear/Manager/GM_AutoSets.lua; Gear Manager > Spec &
