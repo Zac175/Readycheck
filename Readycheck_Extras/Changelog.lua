@@ -68,6 +68,22 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.23",
+            date = "2026-12-13",
+            title = "WoW Forever: fights, stones with Windfury, Wizard Oil",
+            sections = {
+                {
+                    type = "fixed",
+                    items = {
+                        { "A Lua error that kept repeating in fights on WoW Forever.", only = "forever" },
+                        { "Boss notes: an error during boss fights on WoW Forever.", only = "forever" },
+                        { "Weapon stones and oils: with Windfury on your weapon the bars treated it as already done and never offered a stone or oil. On WoW Forever the two go together, so they are offered again.", only = "forever" },
+                        { "Weapon buttons: Wizard Oil and Lesser Mana Oil were missing from the list you pick from.", only = "forever" },
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.22",
             date = "2026-12-12",
             title = "WoW Forever's raids, and trinkets that go back after use",

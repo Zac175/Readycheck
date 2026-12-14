@@ -302,6 +302,53 @@ if PD then
         end
         return unpack(out, 1, 12)
     end)
+    -- (2026-12-13, Jbh: "on forever you can use sharp stones + wf") The same
+    -- twelve answers for what a CONSUMABLE put on each weapon - a stone, an
+    -- oil, a poison - and nothing else. With only Windfury on the main hand
+    -- the answer above says "enchanted", and the stone and oil buttons took
+    -- that weapon for done. Here an imbue alone reads as no enchant. When
+    -- the game's list cannot say (no list on this build, or the enchant's
+    -- kind is hidden in a fight) it is the one answer the game gives.
+    -- FOREVER ONLY. On Classic Era and Anniversary this file stops at its
+    -- top, so the name does not exist there and nothing changes: Windfury
+    -- Totem and a stone still share the one enchant on a weapon (Zac,
+    -- 2026-12-13: "on era you cant sharpen main hand and still get
+    -- windfury"). Not filled on Retail either, where nothing says the two
+    -- sit side by side.
+    local function ConsumableOn(i)
+        if not (CIt and CIt.GetWeaponEnchantInfo and WS and IET) then return nil, false end
+        local ok, list = pcall(CIt.GetWeaponEnchantInfo, ({ WS.MainHand, WS.OffHand, WS.Ranged })[i])
+        if not ok or type(list) ~= "table" then return nil, false end
+        local temp
+        for _, e in ipairs(list) do
+            if type(e) == "table" and e.hasEnchant then
+                if Secret(e.enchantType) then return nil, false end
+                if e.enchantType == IET.Temporary then temp = temp or e end
+            end
+        end
+        return temp, true
+    end
+    Fill("GetWeaponConsumableEnchantInfo", FOREVER and PD.GetTemporaryEnchantmentInfo and function()
+        local out = {}
+        for i, slot in ipairs({ 16, 17, 18 }) do
+            local e = PD.GetTemporaryEnchantmentInfo(slot)
+            local at = (i - 1) * 4
+            local t, known = ConsumableOn(i)
+            if not known then
+                out[at + 1] = e and true or false
+                if e then out[at + 2], out[at + 3], out[at + 4] = e.remainingTimeMs, e.chargesRemaining, e.enchantID end
+            elseif t then
+                if e and e.enchantID == t.enchantID then
+                    out[at + 1], out[at + 2], out[at + 3], out[at + 4] = true, e.remainingTimeMs, e.chargesRemaining, e.enchantID
+                else
+                    out[at + 1], out[at + 2], out[at + 3], out[at + 4] = true, t.timeLeft, t.charges, t.enchantID
+                end
+            else
+                out[at + 1] = false
+            end
+        end
+        return unpack(out, 1, 12)
+    end)
     Fill("CancelItemTempEnchantment", PD.CancelTemporaryEnchantment and function(index)
         local slot = ({ 16, 17, 18 })[index]
         if slot then PD.CancelTemporaryEnchantment(slot) end

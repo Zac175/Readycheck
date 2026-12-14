@@ -763,6 +763,9 @@ local function InitializeBossNotes()
 
         local noteText = nil
         local target = UnitExists("target") and UnitName("target") or nil
+        -- (WoW Forever hides an enemy's name in a fight: no note by target
+        -- name then - the encounter's own note, further down, still shows)
+        if RC.IsSecret(target) then target = nil end
         local targetLower = target and target:lower() or nil
 
         local currentRaid, activeProfile = nil, nil
@@ -840,7 +843,7 @@ local function InitializeBossNotes()
             local shouldSpeak = false
 
             if trigger == "encounter_start" then
-                local enc = RC.activeEncounterName or UnitName("target") or "unknown"
+                local enc = RC.activeEncounterName or target or "unknown"   -- (target: nil when its name is hidden)
                 shouldSpeak = (self.bossNotes._noteSpokenAtEncounter ~= enc) or
                               (self.bossNotes._lastSpokenNote ~= noteText)
                 if shouldSpeak then

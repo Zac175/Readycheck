@@ -229,7 +229,16 @@ do
         -- event carries no durations for updates, and reading the aura
         -- back is work this handler does not do.)
         local changedNames
-        if type(updateInfo) == "table" and not updateInfo.isFullUpdate then
+        -- WoW Forever, in a fight: the update itself can be hidden - whether
+        -- it is a full one, and each of its lists. A hidden value cannot be
+        -- tested or walked, so nothing of it is read: everything counts as
+        -- changed (changed stays nil, every subscriber is told).
+        local delta = type(updateInfo) == "table"
+        if delta and issecret ~= nil and (issecret(updateInfo.isFullUpdate) or issecret(updateInfo.addedAuras)
+            or issecret(updateInfo.updatedAuraInstanceIDs) or issecret(updateInfo.removedAuraInstanceIDs)) then
+            delta = false
+        end
+        if delta and not updateInfo.isFullUpdate then
             changed = {}
             local ok = true
             local led = RC._auraInstanceSpell
@@ -255,6 +264,7 @@ do
             end
             if ok and updateInfo.updatedAuraInstanceIDs then
                 for _, iid in ipairs(updateInfo.updatedAuraInstanceIDs) do
+                    if issecret ~= nil and issecret(iid) then ok = false; break end   -- (hidden: not a table key)
                     local nm = ledName[iid]
                     if nm then
                         local dur = ledDur[iid] or 0
@@ -267,6 +277,7 @@ do
             end
             if ok and updateInfo.removedAuraInstanceIDs then
                 for _, iid in ipairs(updateInfo.removedAuraInstanceIDs) do
+                    if issecret ~= nil and issecret(iid) then ok = false; break end   -- (hidden: not a table key)
                     -- Name first: the id branch below can leave the loop.
                     local nm = ledName[iid]
                     if nm then

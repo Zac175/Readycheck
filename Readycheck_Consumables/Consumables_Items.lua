@@ -25,7 +25,11 @@ WRF._chInit[#WRF._chInit + 1] = function()
     local GetItemCount = GetItemCount or (_G.Readycheck and _G.Readycheck.Compat and _G.Readycheck.Compat.GetItemCount)
     local GetItemIcon = GetItemIcon or (_G.Readycheck and _G.Readycheck.Compat and _G.Readycheck.Compat.GetItemIcon)
     local UnitBuff = UnitBuff or (_G.Readycheck and _G.Readycheck.Compat and _G.Readycheck.Compat.UnitBuff)
-    local GetWeaponEnchantInfo = GetWeaponEnchantInfo
+    -- (WoW Forever keeps Windfury and a stone or oil on one weapon side by
+    -- side: what a consumable put there is asked for on its own, so an
+    -- imbue alone does not read as "stone on" - Core_Forever. The plain
+    -- name everywhere else.)
+    local GetWeaponEnchantInfo = GetWeaponConsumableEnchantInfo or GetWeaponEnchantInfo
     local IsInInstance = IsInInstance
     local IsInRaid = IsInRaid
     local IsResting = IsResting

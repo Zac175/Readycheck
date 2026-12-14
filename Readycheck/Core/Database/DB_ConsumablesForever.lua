@@ -315,9 +315,15 @@ RC._consumableFlavors.forever = {
                 { id = 12404, name = "Dense", like = 12404 },
                 { id = 12643, name = "Dense Wt.", like = 12404 },
                 { id = 3829, name = "Frost Oil", like = 3829 },
-                { id = 20749, name = "Wizard", like = 20749 },
-                { id = 20748, name = "Mana", like = 20748 },
+                -- (2026-12-13, Jbh: "i cant get wizard oil to show up") Wizard Oil
+                -- and Lesser Mana Oil are in this client's item list above but
+                -- were not in this one, so the weapon buttons never offered or
+                -- found them. Named as the items are, now that there are two.
+                { id = 20749, name = "Brill. Wizard", like = 20749 },
+                { id = 20748, name = "Brill. Mana", like = 20748 },
                 { id = 23123, name = "Blessed", like = 23123 },
+                { id = 20750, name = "Wizard", like = 20749 },
+                { id = 20747, name = "Lesser Mana", like = 20748 },
                 { id = 3824, name = "Shadow Oil", like = 3829 },
                 { id = 8928, name = "Instant VI", like = 8928, poison = "instant" },
                 { id = 8927, name = "Instant V", like = 8927, poison = "instant" },
