@@ -18,7 +18,7 @@ local GetTabHoverBg, GetTabNormalBg, GetTabNormalText, GetTabSelectedBg, GetTabS
 -- Readycheck - Weapons Bar Settings
 -- Behavior/Weapons/Look/Text/Animation/Position tabs edit db.weaponsBar
 -- (the last four and the preview: Cons_BarStyle.lua).
--- "Show weapon icons" and "Default stone type" write into
+-- "Show weapon icons" and "Default stone or oil" write into
 -- db.consumablesHelper instead (see below), since the consumables bar's
 -- weapon buttons share those two settings with this page.
 ------------------------------------------------------------------------
@@ -318,13 +318,9 @@ local GetTabHoverBg, GetTabNormalBg, GetTabNormalText, GetTabSelectedBg, GetTabS
                 self.db.weaponsBar.hiddenWeapons = {}
             end
 
-            local function _wbSharpenable(itemId, allowPolearm)
+            local function _wbSharpenable(itemId, mainHand)
                 if not itemId then return false end
-                local nm, _, _, _, _, _, sub, _, eqLoc, _, _, classID = GetItemInfo(itemId)
-                if classID ~= 2 or eqLoc == "INVTYPE_SHIELD" then return false, nm end
-                local s = sub and sub:lower() or ""
-                local ok = s:find("sword") or s:find("axe") or s:find("mace") or s:find("dagger") or s:find("fist") or (allowPolearm and s:find("polearm"))
-                return (ok and true or false), nm
+                return RC:WeaponTakesStone(itemId, mainHand and "mainhand" or "offhand")
             end
 
             local wbRows = {}
@@ -546,7 +542,7 @@ function RC:BuildWeaponEnhancementCard(parent, yPos)
 
         local stoneLabel = self:CreateFontString(weaponCard, "OVERLAY", nil, 11)
         stoneLabel:SetPoint("TOPLEFT", weaponCard, "TOPLEFT", 14, cardY)
-        stoneLabel:SetText(RCL["Default stone type:"])
+        stoneLabel:SetText(RCL["Default stone or oil:"])
         stoneLabel:SetTextColor(TEXT.light[1], TEXT.light[2], TEXT.light[3])
 
         local stoneHint = self:CreateFontString(weaponCard, "OVERLAY", nil, 10)

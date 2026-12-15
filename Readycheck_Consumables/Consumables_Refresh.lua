@@ -441,19 +441,8 @@ WRF._chInit[#WRF._chInit + 1] = function()
 
                 if not shouldRemove and ohTexture then
                     local ohLink = GetInventoryItemLink("player", 17)
-                    if ohLink then
-                        local _, _, _, _, _, _, itemSubType, _, itemEquipLoc, _, _, itemClassID = self:GetCachedItemInfo(ohLink)
-                        if itemClassID ~= 2 or itemEquipLoc == "INVTYPE_SHIELD" then
-                            shouldRemove = true
-                        else
-                            local sub = itemSubType and itemSubType:lower() or ""
-                            local isSharpenable = (sub:find("sword") or sub:find("axe") or
-                                                   sub:find("mace") or sub:find("dagger") or
-                                                   sub:find("fist"))
-                            if not isSharpenable then
-                                shouldRemove = true
-                            end
-                        end
+                    if ohLink and not RC:WeaponTakesStone(ohLink, "offhand") then
+                        shouldRemove = true
                     end
                 end
 
@@ -527,7 +516,7 @@ WRF._chInit[#WRF._chInit + 1] = function()
         -- 999901: the mainhand weapon-enchant slot button. Not there where
         -- the main hand is hidden (RC:IsMainHandHidden: a Horde character
         -- on Classic Era unless ticked) and when the equipped mainhand
-        -- takes no stone. No class gate applies.
+        -- takes no stone or oil (RC:WeaponTakesStone). No class gate applies.
         local weaponStones = config.weaponStones ~= false
         local mainHandHidden = self:IsMainHandHidden("consumablesHelper")
         local mhTexture = GetInventoryItemTexture("player", 16)
@@ -535,22 +524,7 @@ WRF._chInit[#WRF._chInit + 1] = function()
         if weaponStones and mhTexture and not mainHandHidden
             and not (self.db.consumablesHelper.hiddenItems and self.db.consumablesHelper.hiddenItems[999901])
             and not (config.hiddenWeapons and mhInvItemId and config.hiddenWeapons[mhInvItemId]) then
-            local mhLink = GetInventoryItemLink("player", 16)
-            local isMHSharpenable = false
-            if mhLink then
-                local _, _, _, _, _, _, itemSubType, _, itemEquipLoc, _, _, itemClassID = self:GetCachedItemInfo(mhLink)
-                if itemClassID == 2 then
-                    local sub = itemSubType and itemSubType:lower() or ""
-                    -- Mainhand accepts staves and polearms; the offhand test
-                -- below omits both, since neither equips there.
-                    isMHSharpenable = (sub:find("sword") or sub:find("axe") or
-                                       sub:find("mace") or sub:find("dagger") or
-                                       sub:find("polearm") or sub:find("fist") or
-                                       sub:find("staff"))
-                end
-            end
-
-            if isMHSharpenable then
+            if RC:WeaponTakesStone(GetInventoryItemLink("player", 16), "mainhand") then
                 local selectedStone = self:GetValidStoneType("mainhand")
                 local displayStone = selectedStone
                 local stoneCount = GetCachedItemCount(displayStone)
@@ -581,19 +555,7 @@ WRF._chInit[#WRF._chInit + 1] = function()
         if weaponStones and ohTexture
             and not (self.db.consumablesHelper.hiddenItems and self.db.consumablesHelper.hiddenItems[999902])
             and not (config.hiddenWeapons and ohInvItemId and config.hiddenWeapons[ohInvItemId]) then
-            local ohLink = GetInventoryItemLink("player", 17)
-            local isOHSharpenable = false
-            if ohLink then
-                local _, _, _, _, _, _, itemSubType, _, itemEquipLoc, _, _, itemClassID = self:GetCachedItemInfo(ohLink)
-                if itemClassID == 2 and itemEquipLoc ~= "INVTYPE_SHIELD" then
-                    local sub = itemSubType and itemSubType:lower() or ""
-                    isOHSharpenable = (sub:find("sword") or sub:find("axe") or
-                                       sub:find("mace") or sub:find("dagger") or
-                                       sub:find("fist"))
-                end
-            end
-
-            if isOHSharpenable then
+            if RC:WeaponTakesStone(GetInventoryItemLink("player", 17), "offhand") then
                 local selectedStone = self:GetValidStoneType("offhand")
                 local displayStone = selectedStone
                 local stoneCount = GetCachedItemCount(displayStone)

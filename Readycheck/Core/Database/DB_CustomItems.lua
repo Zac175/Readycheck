@@ -67,6 +67,14 @@ if _purgeMirrorTwins then _purgeMirrorTwins(RC) end
             return false, "Item already added"
         end
 
+        -- A stone, oil or poison never gets a button of its own on the
+        -- consumables bar: the bar's weapon buttons put it on. Said so,
+        -- where "already in default list" sent the player looking for a
+        -- row that is not there (2026-12-14, Jbh adding Wizard Oil by id).
+        if barType == "consumables" and self.IsWeaponButtonItem and self:IsWeaponButtonItem(itemId) then
+            return false, "That goes on with the bar's weapon buttons: right-click the Main Hand button to pick it"
+        end
+
         for _, cat in pairs(self.raidConsumables or {}) do
             if cat.items and cat.items[itemId] then
                 return false, "Item already in default list"

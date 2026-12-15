@@ -9,6 +9,7 @@
 ------------------------------------------------------------------------
 local CP = Readycheck.Compat
 local GetItemInfo = GetItemInfo or CP.GetItemInfo
+local GetItemInfoInstant = GetItemInfoInstant or CP.GetItemInfoInstant
 local GetItemCount = GetItemCount or CP.GetItemCount
 
 local pairs, ipairs, type, tostring, tonumber = pairs, ipairs, type, tostring, tonumber
@@ -253,6 +254,29 @@ function RC:EquipGearSet(setName)
     end
 
     return false
+end
+
+-- WHICH WEAPONS TAKE A STONE OR AN OIL (2026-12-14, Jbh on WoW Forever:
+-- "wizard oil still not there ... would it matter that its a 2h?"). Asked
+-- by the game's own weapon-type number, never by the type's name: the
+-- name is in the client's language, so a test for "sword" found nothing on
+-- a German or French client, and the English name of a staff's type is
+-- "Staves", which a test for "staff" never matched - a caster with a
+-- staff got no weapon button at all, so no way to put an oil on.
+-- Main hand (and a weapon carried in the bags): axes, maces and swords of
+-- either size, polearms, staves, fist weapons, daggers. Off hand: the
+-- one-handed ones. Not bows, guns, crossbows, wands, thrown weapons,
+-- fishing poles or shields.
+local STONE_MAIN = { [0] = true, [1] = true, [4] = true, [5] = true, [6] = true, [7] = true, [8] = true,
+                     [10] = true, [13] = true, [15] = true }
+local STONE_OFF = { [0] = true, [4] = true, [7] = true, [13] = true, [15] = true }
+-- item: an item id or link. hand: "offhand", or anything else for the main hand.
+function RC:WeaponTakesStone(item, hand)
+    if not item then return false end
+    local _, _, _, _, _, classID, subclassID = GetItemInfoInstant(item)
+    if classID ~= 2 or not subclassID then return false end
+    if hand == "offhand" then return STONE_OFF[subclassID] == true end
+    return STONE_MAIN[subclassID] == true
 end
 
 -- TrinketMenu (another addon) has an automatic queue of its own for each

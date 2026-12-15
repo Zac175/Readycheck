@@ -581,12 +581,16 @@ _sbc.CreateIconToggleTile = CreateIconToggleTile
 
                 local prefs = self.db.consumablesHelper.conflictGroupPreferences or {}
 
+                -- A group of stones or oils is not offered: it has no button
+                -- of its own to pick for (RC:GroupIsOnWeaponButtons). Which
+                -- stone or oil the weapon buttons use is the "Default stone
+                -- or oil" choice on the card below.
                 for _, groupInfo in ipairs(groupNames) do
                     local groupKey = groupInfo.key
                     local groupLabel = groupInfo.name
                     local priority = RC.conflictGroupPriority and RC.conflictGroupPriority[groupKey]
 
-                    if priority and #priority > 1 then
+                    if priority and #priority > 1 and not RC:GroupIsOnWeaponButtons(groupKey) then
                         local options = {{value = nil, name = "Auto (first available)"}}
                         for _, itemId in ipairs(priority) do
                             local itemName = GetItemInfo(itemId) or RC:FlavorItemName(itemId)
@@ -1291,13 +1295,8 @@ _sbc.CreateIconToggleTile = CreateIconToggleTile
                                     RC.db.consumablesHelper.hiddenWeapons = {}
                                 end
                                 do
-                                    local function _chSharpenable(slotId, allowPolearm)
-                                        local link = GetInventoryItemLink("player", slotId)
-                                        if not link then return false end
-                                        local _, _, _, _, _, _, sub, _, eqLoc, _, _, classID = self:GetCachedItemInfo(link)
-                                        if classID ~= 2 or eqLoc == "INVTYPE_SHIELD" then return false end
-                                        local s = sub and sub:lower() or ""
-                                        return (s:find("sword") or s:find("axe") or s:find("mace") or s:find("dagger") or s:find("fist") or (allowPolearm and s:find("polearm"))) and true or false
+                                    local function _chSharpenable(slotId, mainHand)
+                                        return RC:WeaponTakesStone(GetInventoryItemLink("player", slotId), mainHand and "mainhand" or "offhand")
                                     end
                                     local chList = {}
                                     local chSeen = {}
@@ -1652,7 +1651,8 @@ _sbc.CreateIconToggleTile = CreateIconToggleTile
 
             for groupKey, groupDisplayName in pairs(groupNames) do
                 local priority = self.conflictGroupPriority and self.conflictGroupPriority[groupKey]
-                if priority and #priority > 1 then
+                -- (no shortcuts for a group of stones or oils: it has no button)
+                if priority and #priority > 1 and not RC:GroupIsOnWeaponButtons(groupKey) then
                     local groupConfig = self.db.consumablesHelper.conflictGroupQuickUse[groupKey] or {}
 
                     local groupCard = self:CreateSettingsCard(parent, yPos, groupDisplayName)

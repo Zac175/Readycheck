@@ -701,11 +701,9 @@ WRF._chInit[#WRF._chInit + 1] = function()
         -- missing until the bags next changed. The link is read for those
         -- only.
         RC.Bags:Each(function(bag, slot, itemId)
-            local _, _, itemSubType, equipLoc, icon, classID = GetItemInfoInstant(itemId)
-            if classID ~= 2 or not WEAPON_SLOTS[equipLoc] or not itemSubType then return end
-            local sub = itemSubType:lower()
-            if not (sub:find("sword") or sub:find("axe") or sub:find("mace") or sub:find("dagger")
-               or sub:find("polearm") or sub:find("fist")) then return end
+            local _, _, _, equipLoc, icon, classID = GetItemInfoInstant(itemId)
+            if classID ~= 2 or not WEAPON_SLOTS[equipLoc] then return end
+            if not RC:WeaponTakesStone(itemId, "mainhand") then return end
             local itemLink = C_Container.GetContainerItemLink(bag, slot)
             if not itemLink then return end
             weapons[#weapons + 1] = {
@@ -812,6 +810,25 @@ WRF._chInit[#WRF._chInit + 1] = function()
     local POISON_KIND = {}
     for _, s in ipairs(STONE_TYPES) do
         if s.poison then POISON_KIND[s.id] = s.poison end
+    end
+    -- A stone, oil or poison the weapon buttons put on (their picker's list).
+    local ON_WEAPON_BUTTONS = {}
+    for _, s in ipairs(STONE_TYPES) do ON_WEAPON_BUTTONS[s.id] = true end
+    function RC:IsWeaponButtonItem(itemId)
+        return ON_WEAPON_BUTTONS[itemId] == true
+    end
+    -- A clash group made up only of stones and oils has no button of its
+    -- own on the bar - the weapon buttons put them on - so nothing a
+    -- settings page picks for such a group is ever used (2026-12-14, Jbh
+    -- picked "Wizard Oils: Wizard Oil" and nothing happened). The pages
+    -- do not offer those groups.
+    function RC:GroupIsOnWeaponButtons(groupKey)
+        local list = self.conflictGroupPriority and self.conflictGroupPriority[groupKey]
+        if not list or #list == 0 then return false end
+        for _, itemId in ipairs(list) do
+            if not (self.weaponStoneIds[itemId] or self:IsWeaponOilItem(itemId)) then return false end
+        end
+        return true
     end
     local SLOT_POISON_ORDER = {
         mainhand = { "instant", "wound", "mind", "crippling", "deadly" },

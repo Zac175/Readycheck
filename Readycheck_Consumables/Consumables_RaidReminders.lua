@@ -141,17 +141,8 @@ local function Catalog()
     return catalog
 end
 
-local SHARP = { "sword", "axe", "mace", "dagger", "polearm", "fist", "staff", "stave" }
 local function Sharpenable(inv)
-    local link = GetInventoryItemLink("player", inv)
-    if not link then return false end
-    local _, _, _, _, _, _, sub, _, _, _, _, classId = GetItemInfo(link)
-    if classId ~= 2 or not sub then return false end
-    sub = sub:lower()
-    for _, w in ipairs(SHARP) do
-        if (inv == 16 or (w ~= "polearm" and w ~= "staff" and w ~= "stave")) and sub:find(w, 1, true) then return true end
-    end
-    return false
+    return RC:WeaponTakesStone(GetInventoryItemLink("player", inv), inv == 17 and "offhand" or "mainhand")
 end
 
 -- RUNNING OUT: a ticked consumable that is up but has LEAD seconds or less left shows

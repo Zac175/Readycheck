@@ -239,25 +239,8 @@ WRF._chInit[#WRF._chInit + 1] = function()
         local mhTexture = GetInventoryItemTexture("player", 16)
         local mhItemId = GetInventoryItemID("player", 16)
         if config.showEquippedWeapons and mhTexture and not mainHandHidden and not (config.hiddenWeapons and mhItemId and config.hiddenWeapons[mhItemId]) then
-            local mhLink = GetInventoryItemLink("player", 16)
-            -- itemClassID 2 = Weapon (GetItemInfo numeric class). Subtype
-            -- string match, not itemId, so this works for every sword/axe/
-            -- mace/dagger/polearm/fist/staff regardless of which one is
-            -- equipped; these are exactly the types Sharpening/Weightstone
-            -- can be applied to.
-            local isMHSharpenable = false
-            if mhLink then
-                local _, _, _, _, _, _, itemSubType, _, itemEquipLoc, _, _, itemClassID = GetItemInfo(mhLink)
-                if itemClassID == 2 then
-                    local sub = itemSubType and itemSubType:lower() or ""
-                    isMHSharpenable = (sub:find("sword") or sub:find("axe") or
-                                       sub:find("mace") or sub:find("dagger") or
-                                       sub:find("polearm") or sub:find("fist") or
-                                       sub:find("staff"))
-                end
-            end
-
-            if isMHSharpenable then
+            -- the weapon types a stone or oil goes on: RC:WeaponTakesStone
+            if RC:WeaponTakesStone(GetInventoryItemLink("player", 16), "mainhand") then
                 local selectedStone = self:GetValidStoneType("mainhand")
                 local hasBuff, timeRemaining = self:HasWeaponEnchant(selectedStone, "mainhand")
 
@@ -284,23 +267,7 @@ WRF._chInit[#WRF._chInit + 1] = function()
         local ohTexture = GetInventoryItemTexture("player", 17)
         local ohItemId = GetInventoryItemID("player", 17)
         if config.showEquippedWeapons and ohTexture and not (config.hiddenWeapons and ohItemId and config.hiddenWeapons[ohItemId]) then
-            local ohLink = GetInventoryItemLink("player", 17)
-            -- Offhand list omits polearm/staff (two-handers can't go here);
-            -- the INVTYPE_SHIELD check is belt-and-suspenders since shields
-            -- are itemClassID 4 (Armor), not 2, so class 2 alone already
-            -- excludes them.
-            local isOHSharpenable = false
-            if ohLink then
-                local _, _, _, _, _, _, itemSubType, _, itemEquipLoc, _, _, itemClassID = GetItemInfo(ohLink)
-                if itemClassID == 2 and itemEquipLoc ~= "INVTYPE_SHIELD" then
-                    local sub = itemSubType and itemSubType:lower() or ""
-                    isOHSharpenable = (sub:find("sword") or sub:find("axe") or
-                                       sub:find("mace") or sub:find("dagger") or
-                                       sub:find("fist"))
-                end
-            end
-
-            if isOHSharpenable then
+            if RC:WeaponTakesStone(GetInventoryItemLink("player", 17), "offhand") then
                 local selectedStone = self:GetValidStoneType("offhand")
                 local hasBuff, timeRemaining = self:HasWeaponEnchant(selectedStone, "offhand")
 

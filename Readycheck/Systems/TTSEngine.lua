@@ -962,17 +962,8 @@ do
         return (cdb and cdb.consumableTTSEnabled) and true or false
     end
 
-    local SHARP = { "sword", "axe", "mace", "dagger", "polearm", "fist", "staff", "stave" }
     local function Sharpenable(invSlot)
-        local link = GetInventoryItemLink and GetInventoryItemLink("player", invSlot)
-        if not link then return false end
-        local _, _, _, _, _, _, sub, _, _, _, _, classId = GetItemInfo(link)
-        if classId ~= 2 or not sub then return false end
-        sub = sub:lower()
-        for _, w in ipairs(SHARP) do
-            if (invSlot == 16 or (w ~= "polearm" and w ~= "staff" and w ~= "stave")) and sub:find(w, 1, true) then return true end
-        end
-        return false
+        return RC:WeaponTakesStone(GetInventoryItemLink and GetInventoryItemLink("player", invSlot), invSlot == 17 and "offhand" or "mainhand")
     end
 
     local function BarVisible(bar, dbt)

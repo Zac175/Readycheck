@@ -68,6 +68,22 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.24",
+            date = "2026-12-14",
+            title = "Weapon buttons for staves and every language",
+            sections = {
+                {
+                    type = "fixed",
+                    items = {
+                        "Weapon buttons: a staff got no Main Hand button, so there was no way to put an oil on it.",
+                        "Weapon buttons: none showed on game clients in languages other than English.",
+                        "Consumables bar settings: the stone and oil groups had picks of their own that changed nothing. They are gone: right-click the Main Hand button to pick your stone or oil.",
+                        "Consumables bar: adding a stone or oil as your own item said it was already in the list. It now says where to pick it.",
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.23",
             date = "2026-12-13",
             title = "WoW Forever: fights, stones with Windfury, Wizard Oil",
