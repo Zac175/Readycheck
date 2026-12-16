@@ -399,12 +399,31 @@ local function InitializeRepairReminder()
     -- "Swords".
     local TWO_HANDED = { [1] = true, [5] = true, [8] = true }
     local subInfo = (C_Item and C_Item.GetItemSubClassInfo) or GetItemSubClassInfo
+    -- FIST WEAPONS SWING ON UNARMED (2026-12-15, Wcj: "if you have a fist
+    -- weapon equipped, ReadyCheck displays a warning message that fist
+    -- weapons are not trained. But I think there is no Fist Weapon weapon
+    -- skill in era. Just unarmed"). On Classic Era and WoW Forever a weapon
+    -- master teaches fist weapons, but the skill they swing on - the one the
+    -- skill list shows - is Unarmed; there is no "Fist Weapons" line, so a
+    -- fist weapon read as never learned. Where the list has a "Fist Weapons"
+    -- line that is the skill; else Unarmed (its name in the client's language
+    -- from its skill spell, 203).
+    local FIST = 13
+    local function UnarmedLine(lines)
+        local spellInfo = GetSpellInfo or (RC.Compat and RC.Compat.GetSpellInfo)
+        local name = (spellInfo and spellInfo(203)) or "Unarmed"
+        name = name:lower()
+        for _, l in ipairs(lines) do
+            if l.lname == name then return l end
+        end
+    end
     local function SkillFor(lines, subType, subclassId)
         local s = subType and subType:lower()
         if not s then return nil end
         for _, l in ipairs(lines) do
             if l.lname == s then return l end
         end
+        if subclassId == FIST then return UnarmedLine(lines), true end
         if TWO_HANDED[subclassId] then return nil end
         local twoNames = {}
         if subInfo then
@@ -431,11 +450,13 @@ local function InitializeRepairReminder()
             if not itemId or not GetItemInfoInstant then return end
             local _, _, subType, _, _, classId, subclassId = GetItemInfoInstant(itemId)
             if classId ~= 2 or SKIP_SUBCLASS[subclassId] then return end
-            local l = SkillFor(lines, subType, subclassId)
+            local l, fist = SkillFor(lines, subType, subclassId)
             local key = l and l.name or subType or tostring(itemId)
             if seen[key] then return end
             local itemName = (GetItemInfo and GetItemInfo(itemId)) or ("item " .. itemId)
             if not l then
+                -- (a fist weapon with no Unarmed line to read: nothing is known, nothing said)
+                if fist then return end
                 seen[key] = true
                 found[#found + 1] = { skill = subType or "?", item = itemName, where = where, untrained = true }
             elseif l.max > 0 and l.rank < l.max then

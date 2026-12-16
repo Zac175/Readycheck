@@ -1213,15 +1213,7 @@ local function InitializeUIMover()
         -- panel closed the next Escape leaves move mode (the key frame).
         RC.UI:RegisterEscapeClose(panel)
         panel:HookScript("OnHide", function()
-            if not UM.isMoving or UM.panelless then return end
-            if RC._editModeDroveMover and EditModeManagerFrame
-                    and EditModeManagerFrame:IsShown() then
-                UM.panelless = true
-                UM:HideGrid()
-                if UM.editModeButton then UM.editModeButton:Show() end
-            else
-                UM:RefreshTop()
-            end
+            if UM.isMoving then UM:RefreshTop() end
         end)
         panel:HookScript("OnShow", function()
             UM:RefreshVisibilityList()
@@ -1614,8 +1606,7 @@ local function InitializeUIMover()
         panel.sizeSlider = sizeSlider
         yPos = yPos - SLIDER_ROW_H - 10
 
-        -- Cancel / Save & Exit along the bottom, as on the bar (the panel
-        -- is all there is while the game's own Edit Mode is open).
+        -- Cancel / Save & Exit along the bottom, as on the bar.
         local cancelBtn = RC.UI:CreateStyledButton(panel, RCL["Cancel"], HALF_W, 26)
         cancelBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", PANEL_PAD, yPos)
         cancelBtn:SetScript("OnClick", function()
@@ -1641,7 +1632,7 @@ local function InitializeUIMover()
         panel:Hide()
         self.controlPanel = panel
         -- (the list lives in the panel now; the name the rest of the
-        -- addon and the game's Edit Mode button know it by is kept)
+        -- addon knows it by is kept)
         self.visList = panel
 
         return panel
@@ -3347,8 +3338,7 @@ local function InitializeUIMover()
     -- A frame unticked in the list (or Shift+Right-clicked on its box) is
     -- out of the way for as long as the mover is open: its box goes and
     -- the frame itself is faded to nothing, so the rest is easy to reach.
-    -- Leaving the mover (Save & lock, Escape, the game's Edit Mode
-    -- closing) fades everything back in. The ticks are kept for the
+    -- Leaving the mover (Save & lock, Escape) fades everything back in. The ticks are kept for the
     -- session, so the next pass starts with the same frames out of the
     -- way; a /reload shows everything again. Nothing is saved.
     -- Faded (alpha), not hidden: owners show and hide these frames
@@ -3525,19 +3515,14 @@ local function InitializeUIMover()
         w.scrollBar:SyncRange(contentH, w.scroll:GetHeight())
     end
 
-    -- The Frames panel, opened and closed (the bar's Frames button; the
-    -- button under the game's Edit Mode when that is what is open).
+    -- The Frames panel, opened and closed (the bar's Frames button).
     function UM:ToggleVisibilityList()
         local w = self:CreateControlPanel()
         if w:IsShown() then
             w:Hide()
             return
         end
-        if self.panelless then
-            self:OpenPanelFromEditMode()
-        else
-            w:Show()
-        end
+        w:Show()
         self:RefreshVisibilityList()
         self:RefreshTop()
     end
@@ -4593,7 +4578,7 @@ local function InitializeUIMover()
     function UM:ApplyKeys()
         local kf = self.keyFrame
         if not kf then
-            if not (self.isMoving and not self.panelless) then return end
+            if not self.isMoving then return end
             kf = CreateFrame("Frame", "WR_UIMoverKeys", UIParent)
             kf:Hide()
             kf:EnableKeyboard(true)
@@ -4606,8 +4591,7 @@ local function InitializeUIMover()
             end)
             self.keyFrame = kf
         end
-        -- (the game's own Edit Mode keeps its keys)
-        kf:SetShown(self.isMoving and not self.panelless and true or false)
+        kf:SetShown(self.isMoving and true or false)
     end
 
     -- Cancel: everything back to where it was when the pass opened, then
@@ -4620,45 +4604,6 @@ local function InitializeUIMover()
         end
         self:RestoreEntry()
         self:ExitMoveMode("cancel")
-    end
-
-    function UM:CreateEditModeButton()
-        if self.editModeButton then return self.editModeButton end
-        local host = EditModeManagerFrame
-        local btn = RC.UI:CreateStyledButton(host or UIParent, RCL["Readycheck Mover"], 200, 26)
-        if host then
-            btn:SetPoint("TOP", host, "BOTTOM", 0, -6)
-        else
-            btn:SetPoint("TOP", UIParent, "TOP", 0, -140)
-        end
-        btn:SetFrameStrata("TOOLTIP")
-        btn:SetFrameLevel(2000)
-        btn:SetScript("OnClick", function()
-            UM:OpenPanelFromEditMode()
-        end)
-        btn:HookScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-            GameTooltip:SetText(RCL["Readycheck Mover"], 1, 1, 1)
-            GameTooltip:AddLine(RCL["Open Readycheck's Frames panel - the list of frames (untick one to hide it), exact numbers, the grid and snap - while staying in Edit Mode."], 0.7, 0.7, 0.7, true)
-            GameTooltip:Show()
-        end)
-        btn:HookScript("OnLeave", function() GameTooltip:Hide() end)
-
-        btn:Hide()
-        self.editModeButton = btn
-        return btn
-    end
-
-    function UM:OpenPanelFromEditMode()
-        if not self.isMoving then return end
-        self.panelless = false
-        if self.editModeButton then self.editModeButton:Hide() end
-        self:CreateControlPanel()
-        self.controlPanel:Show()
-        self:RefreshVisibilityList()
-        if self.showGrid then
-            self:ShowGrid()
-        end
     end
 
     -- While the mover is open, hidden frames are force-shown with their real
@@ -4942,7 +4887,7 @@ local function InitializeUIMover()
 
     -- Moves are guarded per frame (see COMBAT): addon frames move freely
     -- in combat, secure ones (gear buttons, bars of secure buttons) wait.
-    function UM:EnterMoveMode(opts)
+    function UM:EnterMoveMode()
         if self.isMoving then return end
         self.isMoving = true
         do
@@ -4953,7 +4898,6 @@ local function InitializeUIMover()
             end
             RC._uiMoverActive = true
         end
-        self.panelless = (opts and opts.noPanel) and true or false
         self._entryScale = RC.Screen and RC.Screen.Scale() or nil
         if self.controlPanel and self.controlPanel.sizeSlider and self._entryScale then
             self.controlPanel.sizeSlider:SetValue(math.floor(self._entryScale * 100 + 0.5))
@@ -4970,31 +4914,24 @@ local function InitializeUIMover()
             if data.frame then self.entry[frameKey] = Spot(data) end
         end
 
-        if self.panelless then
-            if self.controlPanel then self.controlPanel:Hide() end
-            if self.top then self.top:Hide() end
-            self:CreateEditModeButton():Show()
-        else
-            if self.editModeButton then self.editModeButton:Hide() end
-            -- the bar is the way in; the Frames panel waits for its button
-            self:CreateControlPanel()
-            self.controlPanel:Hide()
-            local top = self:CreateTopBar()
-            if top.filter and top.filter.ClearSearch and top.filter:GetSearchText() ~= "" then
-                top.filter:ClearSearch()
-                self.filterText = ""
-            end
-            -- (ZacUI's own Edit Mode bar sits in the same place: when both
-            -- are open this one goes under it and its hint line)
-            local other = _G.ZacUIEditModeTop
-            top:ClearAllPoints()
-            if other and other.IsShown and other:IsShown() then
-                top:SetPoint("TOP", UIParent, "TOP", 0, -((other:GetHeight() or TOP_H) + HINT_H))
-            else
-                top:SetPoint("TOP", UIParent, "TOP", 0, 0)
-            end
-            top:Show()
+        -- the bar is the way in; the Frames panel waits for its button
+        self:CreateControlPanel()
+        self.controlPanel:Hide()
+        local top = self:CreateTopBar()
+        if top.filter and top.filter.ClearSearch and top.filter:GetSearchText() ~= "" then
+            top.filter:ClearSearch()
+            self.filterText = ""
         end
+        -- (ZacUI's own Edit Mode bar sits in the same place: when both
+        -- are open this one goes under it and its hint line)
+        local other = _G.ZacUIEditModeTop
+        top:ClearAllPoints()
+        if other and other.IsShown and other:IsShown() then
+            top:SetPoint("TOP", UIParent, "TOP", 0, -((other:GetHeight() or TOP_H) + HINT_H))
+        else
+            top:SetPoint("TOP", UIParent, "TOP", 0, 0)
+        end
+        top:Show()
 
         for frameKey, data in pairs(self.frames) do
             if data.frame then
@@ -5028,7 +4965,7 @@ local function InitializeUIMover()
         end
         self:RefreshVisibilityList()
 
-        if self.showGrid and not self.panelless then
+        if self.showGrid then
             self:ShowGrid()
         end
         self:ApplyKeys()
@@ -5092,7 +5029,6 @@ local function InitializeUIMover()
             end
         end
         self.isMoving = false
-        self.panelless = nil
         do
             -- Always locked on the way out, not put back to how they were:
             -- buttons unlocked from their own padlock are part of what
@@ -5109,7 +5045,6 @@ local function InitializeUIMover()
                 end
             end
         end
-        if self.editModeButton then self.editModeButton:Hide() end
         if self.top then self.top:Hide() end
         if self.acts then self.acts:Hide() end
         -- (nothing stays picked; the layouts list goes with the bar; a

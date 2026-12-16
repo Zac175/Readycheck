@@ -68,6 +68,25 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.25",
+            date = "2026-12-15",
+            title = "The game's Edit Mode is its own again",
+            sections = {
+                {
+                    type = "changed",
+                    items = {
+                        "Opening the game's Edit Mode no longer opens Readycheck's move mode with it. Use /rc move to move Readycheck's frames.",
+                    },
+                },
+                {
+                    type = "fixed",
+                    items = {
+                        { "Weapon skill warning: a fist weapon was said to be never learned. Fist weapons use your Unarmed skill, and that is what is checked now.", only = { "era", "forever" } },
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.24",
             date = "2026-12-14",
             title = "Weapon buttons for staves and every language",

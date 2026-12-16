@@ -305,23 +305,9 @@ function RC:OnEnable()
             self.UIMover:Initialize()
         end
 
-        if EditModeManagerFrame and EditModeManagerFrame.HookScript then
-            EditModeManagerFrame:HookScript("OnShow", function()
-                if RC.UIMover and RC.UIMover.EnterMoveMode then
-                    RC._editModeDroveMover = true
-                    RC.UIMover:EnterMoveMode({ noPanel = true })
-                end
-            end)
-            EditModeManagerFrame:HookScript("OnHide", function()
-                if RC._editModeDroveMover and RC.UIMover and RC.UIMover.ExitMoveMode then
-                    RC._editModeDroveMover = nil
-                    RC.UIMover:ExitMoveMode()
-                end
-            end)
-        else
-            RC:DebugPrint("Edit Mode bridge: EditModeManagerFrame not found - "
-                .. "UIMover will not auto-unlock with Edit Mode", "system")
-        end
+        -- (the game's own Edit Mode is its own: opening it no longer opens
+        -- Readycheck's move mode - 2026-12-15, Zac: "make it so our edit mode
+        -- doesnt interfere with the ingame edit mode". /rc move does that.)
     end)
 
     -- The setup opens by itself once per account (every character's
