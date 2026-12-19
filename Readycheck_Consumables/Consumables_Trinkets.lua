@@ -645,6 +645,8 @@ WRF._chInit[#WRF._chInit + 1] = function()
                 return
             end
 
+            -- your pick: the slot is yours (GearHands.lua)
+            if RC.GearHands then RC.GearHands:PickSlots(targetSlot) end
             if InCombatLockdown() then
                 RC:QueueTrinketBarEquip(btn.trinketData, targetSlot)
                 return
@@ -696,7 +698,6 @@ WRF._chInit[#WRF._chInit + 1] = function()
     end
 
     function RC:QueueTrinketBarEquip(trinketData, targetInvSlot)
-        self:SetTrinketIntent(targetInvSlot, "bar")
         if not trinketData or not trinketData.bag or not trinketData.slot then return end
         if not self.trinketBar then return end
         -- replaces any pick (here or on the gear buttons) still waiting
@@ -707,6 +708,10 @@ WRF._chInit[#WRF._chInit + 1] = function()
         pd.src = "bar"
         if targetInvSlot == 13 then pd.slot1 = trinketData.itemId
         else pd.slot2 = trinketData.itemId end
+        -- (asked for now: the swap that runs it keeps it - GearHands.lua)
+        pd.since = pd.since or GetTime()
+        pd.at = pd.at or {}
+        pd.at[targetInvSlot] = GetTime()
         self.pendingDeathTrinketSwap = pd
         if self.RefreshPendingTrinketIndicators then self:RefreshPendingTrinketIndicators() end
 

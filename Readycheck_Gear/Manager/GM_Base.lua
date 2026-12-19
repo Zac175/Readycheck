@@ -545,6 +545,8 @@ function GM:RunSequencedUnequips(unequips, _retry)
                 break
             end
             fired = fired + 1
+            -- (a Readycheck move: known as one, not taken for yours)
+            RC.Equip:Mark(invSlot, "gearset", nil)
             PickupInventoryItem(invSlot)
             C_Container.PickupContainerItem(d.bag, d.slot)
             if CursorHasItem() then

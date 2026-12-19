@@ -288,6 +288,8 @@ local function InitializeHotswap()
 
         local equipped = false
 
+        -- your press: the slots the set sets are yours (GearHands.lua)
+        if RC.GearHands then RC.GearHands:PickSet(swapSet) end
         if RC.GearManager and RC.GearManager.sets and RC.GearManager.sets[swapSet] then
             equipped = RC.GearManager:EquipSet(swapSet)
             if equipped then

@@ -30,6 +30,10 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
     local _tss = WRF._tss
     local SLOT_KEYS, INVENTORY_SLOTS = _tss.SLOT_KEYS, _tss.INVENTORY_SLOTS
     local PRE_EQUIP_WINDOW = _tss.PRE_EQUIP_WINDOW or 33
+    local MoveBy = _tss.MoveBy
+    -- moves that hold nothing: the auto-swap's own, and the gear manager's
+    -- swap-back after a use (GM_Runtime)
+    local AUTO_MOVES = { tss = true, swapback = true }
     function RC:RefreshTrinketScan()
         self.trinketSwapSystem.lastScanTime = 0
         self.trinketSwapSystem.bagLocationLookup = {}
@@ -170,19 +174,13 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
 
         self:DebugPrint("EquipTrinketsFromConfig called (force=" .. tostring(forceSwap) .. ")", "trinket")
 
-        -- forceSwap (queue switch / forced re-equip) clears all pins and
-        -- the boss lock so the new queue's picks aren't blocked by state
+        -- forceSwap (queue switch / forced re-equip) lets go of every
+        -- trinket hold so the new queue's picks aren't blocked by state
         -- left over from the previous queue.
         if forceSwap then
-            self.trinketSwapSystem.manualSwapActive.slot1 = false
-            self.trinketSwapSystem.manualSwapActive.slot2 = false
-            self.trinketSwapSystem.manualSwapItem.slot1   = nil
-            self.trinketSwapSystem.manualSwapItem.slot2   = nil
             self.trinketSwapSystem.lastSwapTime.slot1     = 0
             self.trinketSwapSystem.lastSwapTime.slot2     = 0
-            if RC.bossTrinketState then
-                RC.bossTrinketState.locked = {}
-            end
+            self:ReleaseTrinketHolds(nil, "the trinket queue changed")
         end
 
         self.trinketSwapSystem.pendingRetryAt = self.trinketSwapSystem.pendingRetryAt or {}
@@ -203,6 +201,10 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 self:DebugPrint("Slot " .. slotNumber .. ": no queue", "trinket")
             elseif not forceSwap and self:TrinketSlotLeftToTrinketMenu(slotNumber) then
                 self:DebugPrint("Slot " .. slotNumber .. ": left to TrinketMenu's Auto queue - config equip skipped", "trinket")
+            elseif RC.GearHands and RC.GearHands:IsClaimed(inventorySlot) then
+                -- a boss's or a route's swap is putting this slot on right
+                -- now (GearHands.lua): it is not taken from it
+                self:DebugPrint("Slot " .. slotNumber .. ": held by a boss or route swap - config equip skipped", "trinket")
             elseif self:IsBossTrinketLocked(slotNumber) then
                 -- Boss gear swap owns this slot while the boss is alive; this
                 -- path goes through EquipTrinketById which bypasses the
@@ -332,8 +334,8 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                     end
                 end
 
-                if not forceSwap and self.trinketSwapSystem.manualSwapItem[slotKey] then
-                    self:DebugPrint("Slot " .. slotNumber .. ": manual pin active - skipping", "trinket")
+                if not forceSwap and self:TrinketHold(slotNumber) then
+                    self:DebugPrint("Slot " .. slotNumber .. ": held - skipping", "trinket")
                 elseif not shouldHold and bestId and bestId ~= currentItemId
                    and (forceSwap and bestPriority >= currentPriority or bestPriority > currentPriority) then
                     targets[slotNumber] = bestId
@@ -344,7 +346,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                         pendingAt[slotNumber] = fireAt
                         local retrySlot = slotNumber
                         C_Timer.After(retryAfter, function()
-                            if not InCombatLockdown() and not RC.trinketSwapSystem.manualSwapActive[slotKey] then
+                            if not InCombatLockdown() and not RC:TrinketHold(retrySlot) then
                                 RC.trinketSwapSystem.pendingRetryAt[retrySlot] = nil
                                 RC:DebugPrint("Retrying swap for slot " .. retrySlot, "trinket")
                                 RC:EquipTrinketsFromConfig(false)
@@ -356,7 +358,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 elseif not bestId and bestCDRetry > 0 then
                     local retrySlot = slotNumber
                     C_Timer.After(bestCDRetry, function()
-                        if not InCombatLockdown() and not RC.trinketSwapSystem.manualSwapActive[slotKey] then
+                        if not InCombatLockdown() and not RC:TrinketHold(retrySlot) then
                             RC:DebugPrint("Retrying slot " .. retrySlot .. " after incoming trinket CD", "trinket")
                             RC:EquipTrinketsFromConfig(false)
                         end
@@ -533,10 +535,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         -- the fight's state put on after it, then LOCKED there as if a boss
         -- had asked for it. The rotation and the post-combat pass decide
         -- again from what is true then.)
-        if InCombatLockdown() then
-            self:SetTrinketIntent(inventorySlot, "tss")
-            return false
-        end
+        if InCombatLockdown() then return false end
         do
             local inId = C_Container and C_Container.GetContainerItemID
                 and C_Container.GetContainerItemID(bag, slot)
@@ -579,10 +578,8 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
 
         self.trinketSwapSystem.ourSwapInProgress = true
         self.trinketSwapSystem.lastAutoSwapTime = now
-        self.trinketSwapSystem.manualSwapActive[slotKey] = false
-        self.trinketSwapSystem.manualSwapItem[slotKey] = nil
 
-        if RC.Equip:BagToSlot(bag, slot, inventorySlot, { by = "tss", method = "cursor" }) then
+        if RC.Equip:BagToSlot(bag, slot, inventorySlot, { by = MoveBy(mode), method = "cursor" }) then
             self.trinketSwapSystem.lastSwapTime[slotKey] = now
 
             C_Timer.After(0.5, function()
@@ -592,8 +589,13 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 local actualItemId = GetInventoryItemID("player", inventorySlot)
                 if actualItemId == newItemId then
                     local state = RC.trinketSwapSystem.trinketStates[slotKey]
+                    -- (a boss's, a route's or a pick's trinket holds even
+                    -- when this lands before the slot's own update)
+                    if state.itemId ~= newItemId and not AUTO_MOVES[MoveBy(mode)] then
+                        RC:HoldTrinket(slotNumber, newItemId, "placed")
+                    end
                     state.itemId = newItemId
-                    state.expectedItemId = newItemId
+                    state.seen = true
                     state.isOnUse = RC:IsTrinketOnUse(newItemId)
                     state.lastEquipTime = GetTime()
                     state.cooldownDetectedAt = 0
@@ -685,26 +687,19 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
 
         local itemId = GetInventoryItemID("player", inventorySlot)
 
-        -- Equipped item changed. expectedItemId is a one-shot allowance
-        -- set by EquipTrinketById's cross-slot move so the displaced
-        -- trinket landing here isn't mis-detected as a manual swap; any
-        -- other unexpected change gets pinned so the rotation leaves it
-        -- alone until it is used (see CheckManualPinExpired below).
+        -- Equipped item changed. A trinket the auto-swap did not put there
+        -- itself is held (ONE HOLD PER TRINKET SLOT, TSS_Locks.lua): the
+        -- equip engine's record of the slot's last move says whose it is.
+        -- (What is worn when the addon first looks, at login or a reload,
+        -- is not a change.)
         if state.itemId ~= itemId then
-            if state.itemId ~= nil and not self.trinketSwapSystem.ourSwapInProgress then
-                local expectedId = state.expectedItemId
-                if expectedId ~= nil then
-                    if itemId ~= expectedId then
-                        self.trinketSwapSystem.manualSwapItem[slotKey] = itemId
-                        self.trinketSwapSystem.manualSwapActive[slotKey] = true
-                        self:DebugPrint("Manual swap detected in slot " .. slotNumber .. " (expected=" .. tostring(expectedId) .. " got=" .. tostring(itemId) .. ") - pinning", "trinket")
-                    end
-                    state.expectedItemId = nil
-                else
-                    self.trinketSwapSystem.manualSwapItem[slotKey] = itemId
-                    self.trinketSwapSystem.manualSwapActive[slotKey] = true
-                    self:DebugPrint("Manual swap detected in slot " .. slotNumber .. " (item " .. tostring(itemId) .. ") - pinning", "trinket")
-                end
+            if state.seen and itemId then
+                -- (the move that just put this trinket here: an older one
+                -- of the same trinket is not it)
+                local mv = RC.Equip and RC.Equip:LastMove(inventorySlot)
+                local own = mv and mv.itemId == itemId and AUTO_MOVES[mv.by]
+                    and now - (mv.at or 0) <= RC.GearHands.OWN_WINDOW
+                if not own then self:HoldTrinket(slotNumber, itemId, "placed") end
             end
 
             state.itemId = itemId
@@ -716,6 +711,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         end
 
         state.itemId = itemId
+        state.seen = true
         state.isOnUse = itemId and self:IsTrinketOnUse(itemId) or false
 
         if itemId and state.isOnUse then
@@ -919,61 +915,6 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             end
         end
         return nil
-    end
-
-    -- Releases a manual pin only once the pinned trinket has done its
-    -- job: an on-use pin releases when spent (on CD, buff gone); a
-    -- passive pin releases once a queued on-use trinket is ready.
-    function RC:CheckManualPinExpired(slotNumber)
-        local system = self.trinketSwapSystem
-        local slotKey = SLOT_KEYS[slotNumber]
-        if not system.manualSwapItem[slotKey] then return end
-
-        local pinnedId = system.manualSwapItem[slotKey]
-
-        if self:IsTrinketOnUse(pinnedId) then
-            local inventorySlot = INVENTORY_SLOTS[slotNumber]
-            local start, duration = Readycheck.PlainCD(GetInventoryItemCooldown("player", inventorySlot))
-            local isOnCD = start and start > 0 and duration and duration > 1.5
-
-            if not isOnCD then return end
-
-            local now = GetTime()
-            local state = system.trinketStates[slotKey]
-            local buffActive = self:IsTrinketBuffActive(pinnedId)
-                           or (not self:HasKnownTrinketBuffId(pinnedId)
-                               and state and state.buffExpireTime > 0 and now < state.buffExpireTime)
-
-            if not buffActive then
-                self:DebugPrint("Manual pin released - " .. pinnedId ..
-                    " buff expired, CD running, resuming auto-swap", "trinket")
-                system.manualSwapItem[slotKey] = nil
-                system.manualSwapActive[slotKey] = false
-            end
-        else
-            local queue = self:GetRankedQueue(slotNumber)
-            if queue then
-                local pinnedInQueue = false
-                for _, qId in ipairs(queue) do
-                    if qId == pinnedId then pinnedInQueue = true; break end
-                end
-                if pinnedInQueue then
-                    for _, qId in ipairs(queue) do
-                        if qId and qId ~= 0 and qId ~= pinnedId and self:IsTrinketOnUse(qId) then
-                            local loc = self:FindTrinketInBags(qId)
-                            if loc and self:IsBagTrinketReady(qId, PRE_EQUIP_WINDOW) then
-                                self:DebugPrint("Passive manual pin released - " .. pinnedId
-                                    .. " is in the rotation and queued on-use " .. qId
-                                    .. " is ready, resuming auto-swap", "trinket")
-                                system.manualSwapItem[slotKey] = nil
-                                system.manualSwapActive[slotKey] = false
-                                break
-                            end
-                        end
-                    end
-                end
-            end
-        end
     end
 
     -- Priority+on-use first, then any on-use, then passive - used only

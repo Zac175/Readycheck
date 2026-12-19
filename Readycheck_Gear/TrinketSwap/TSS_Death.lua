@@ -1,9 +1,9 @@
 ------------------------------------------------------------------------
 -- Readycheck - Trinket Swap Boss Death Handling
 -- Owns OnBossUnitDied (arms death-trinket/death-slot swaps that fire
--- once combat ends), ReleaseDeathSwapLockForSlot and
--- ReleaseBossTrinketLock (the release half of the lock machine defined
--- in TSS_Locks.lua), and ScanAvailableTrinkets (bag + equipped scan).
+-- once combat ends), ReleaseBossTrinketLock (lets go of the boss's
+-- trinket holds when the boss changes - the holds are in TSS_Locks.lua),
+-- and ScanAvailableTrinkets (bag + equipped scan).
 ------------------------------------------------------------------------
 local RCC = _G.Readycheck
 local GetItemInfoInstant = GetItemInfoInstant or (RCC and RCC.Compat and RCC.Compat.GetItemInfoInstant)
@@ -25,6 +25,34 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
     local RC = _G.Readycheck
     local _tss = WRF._tss
     local INVENTORY_SLOTS = _tss.INVENTORY_SLOTS
+    local BOSS_HOLDS = { boss = true, kill = true }
+    -- Queues a slot request for when combat ends. A request already
+    -- waiting (a newer boss's) keeps the slots it sets; this one fills the
+    -- rest. at[invSlot] remembers when each slot was asked for.
+    local function Requeue(pending)
+        local cur = RC.pendingDeathSlotSwap
+        if not (cur and cur.slots) then
+            RC.pendingDeathSlotSwap = pending
+            return
+        end
+        for invSlot, id in pairs(pending.slots) do
+            if cur.slots[invSlot] == nil or cur.slots[invSlot] == 0 then
+                cur.slots[invSlot] = id
+                if pending.enchants and pending.enchants[invSlot] then
+                    cur.enchants = cur.enchants or {}
+                    cur.enchants[invSlot] = pending.enchants[invSlot]
+                end
+                cur.at = cur.at or {}
+                cur.at[invSlot] = (pending.at and pending.at[invSlot]) or pending.since
+            end
+        end
+    end
+
+    -- THE AFTER-BOSS SLOT ITEMS (a boss page's after-kill items, a route
+    -- step's, a macro pick made in a fight). As the trinkets
+    -- (RunPendingDeathTrinketSwap): only what this character carries, a
+    -- slot you change yourself is left to you, the slots are held while it
+    -- runs (GearHands.lua).
     function RC:RunPendingDeathSlotSwap()
         if not RC.pendingDeathSlotSwap then return end
         local pending = RC.pendingDeathSlotSwap
@@ -33,6 +61,40 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         local slotsMap = pending.slots
         local enchMap  = pending.enchants
         if not slotsMap or not next(slotsMap) then return end
+        local GH = RC.GearHands
+        pending.since = pending.since or GetTime()
+
+        -- Drops what this swap no longer puts on. True while a slot is left.
+        -- held: the slots are held by now, and one a newer swap has taken
+        -- over is that swap's.
+        local function Trim(held)
+            if GH then
+                for invSlot, wantId in pairs(slotsMap) do
+                    local why
+                    if held and GH:IsClaimed(invSlot, pending) then
+                        why = "a newer swap has it"
+                    elseif GH:TouchedSince(invSlot, (pending.at and pending.at[invSlot]) or pending.since) then
+                        why = "you changed it"
+                    elseif not GH:Owns(wantId) then
+                        why = "item " .. tostring(wantId) .. " is not in your bags"
+                    end
+                    if why then
+                        slotsMap[invSlot] = nil
+                        GH:Release(invSlot, pending)
+                        RC:DebugPrint("Death slot swap (" .. tostring(pending.boss) .. "): slot " .. invSlot .. " left alone - " .. why, "gear")
+                    end
+                end
+            end
+            return next(slotsMap) ~= nil
+        end
+        local function Done()
+            if GH then GH:ReleaseAll(pending) end
+        end
+
+        if not Trim() then return end
+        if GH then
+            for invSlot in pairs(slotsMap) do GH:Claim(invSlot, pending) end
+        end
 
         local MAX_ATTEMPTS, RETRY_GAP = RC:GearSwapRetryCfg()
         local attempt = 0
@@ -57,10 +119,11 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 local st = RC.bossTrinketState
                 local newBossActive = st and st.appliedBoss
                                       and st.appliedBoss ~= pending.boss
-                                      and not st.deathSwap
+                                      and not RC:AnyTrinketHold("kill")
                                       and not pending.isRoute
+                Done()
                 if not newBossActive then
-                    RC.pendingDeathSlotSwap = pending
+                    Requeue(pending)
                     RC:DebugPrint("Death slot swap re-queued: combat re-engaged with adds", "gear")
                 else
                     RC:DebugPrint("Death slot swap dropped: different boss now active", "gear")
@@ -70,12 +133,14 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
 
             local st = RC.bossTrinketState
             if st and st.appliedBoss and st.appliedBoss ~= pending.boss
-               and not st.deathSwap and not pending.isRoute then
+               and not RC:AnyTrinketHold("kill") and not pending.isRoute then
                 RC:DebugPrint(string.format(
                     RCL["Death slot swap for %s skipped - new boss lock active (%s)"],
                     pending.boss or "?", tostring(st.appliedBoss)), "gear")
+                Done()
                 return
             end
+            if not Trim(true) then Done() return end
 
             if RC.NoteSwapIntent and attempt == 1 then
                 RC:NoteSwapIntent(RCL["Slot gear"], nil)
@@ -88,10 +153,13 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 enchMap)
 
             C_Timer.After(0.6, function()
+                -- (a slot changed by you in the meantime is no longer asked for)
+                if not Trim(true) then Done() return end
                 local ok, mismatches = Verify()
                 if ok then
                     RC:DebugPrint(string.format(RCL["Death slot swap verified (attempt %d) for %s"],
                         attempt, pending.boss or "?"), "gear")
+                    Done()
                 elseif attempt < MAX_ATTEMPTS then
                     RC:DebugPrint(string.format(RCL["Death slot swap attempt %d incomplete (slots %s) - retrying"],
                         attempt, table.concat(mismatches or {}, ",")), "gear")
@@ -100,6 +168,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                     RC:DebugPrint(string.format(RCL["Death slot swap could not fully equip for %s after %d attempts (slots still off: %s)"],
                         pending.boss or "?", MAX_ATTEMPTS, table.concat(mismatches or {}, ",")), "gear")
                     RC:GearSwapWarn(RCL["after-boss gear for "] .. (pending.boss or "?"), MAX_ATTEMPTS, mismatches)
+                    Done()
                 end
             end)
         end
@@ -107,32 +176,6 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         local startDelay = pending.hasFullSet and 1.0 or 0.3
         C_Timer.After(startDelay, DoAttempt)
     end
-    -- Only releases if the locked id still matches this boss's recorded
-    -- deathSwap entry, so a stale call can't release someone else's lock.
-    function RC:ReleaseDeathSwapLockForSlot(slotNumber)
-        local st = RC.bossTrinketState
-        if not st or not st.deathSwap then return end
-        if not st.locked then return end
-        if not st.locked[slotNumber] then return end
-
-        local ds = st.deathSwap
-        local matches = (slotNumber == 1 and ds.slot1 and ds.slot1 ~= 0)
-                     or (slotNumber == 2 and ds.slot2 and ds.slot2 ~= 0)
-        if not matches then return end
-
-        st.locked[slotNumber] = nil
-        RC:DebugPrint(string.format(
-            RCL["Death trinket lock released for slot %d (%s used)"],
-            slotNumber, ds.boss or "?"), "trinket")
-
-        local slot1Done = (not ds.slot1) or ds.slot1 == 0 or not st.locked[1]
-        local slot2Done = (not ds.slot2) or ds.slot2 == 0 or not st.locked[2]
-        if slot1Done and slot2Done then
-            st.deathSwap = nil
-            RC:DebugPrint("Death trinket lock fully released - auto-swap resumes", "trinket")
-        end
-    end
-
     function RC:OnBossUnitDied(destGUID, destName, raidNameOpt)
         if not destName then return end
         -- after-kill gear comes from a Classic Era boss config (Core_Flavor)
@@ -246,6 +289,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 boss = bossName,
                 src = "boss",
                 hasFullSet = hasFullSet,
+                since = GetTime(),
             }
             RC:DebugPrint("Death trinket swap queued for " .. bossName
                 .. (hasFullSet and " (after full set)" or "")
@@ -258,6 +302,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 enchants = deathEnchants,
                 boss = bossName,
                 hasFullSet = hasFullSet,
+                since = GetTime(),
             }
             local count = 0
             for _ in pairs(deathSlotsMap) do count = count + 1 end
@@ -310,11 +355,9 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         if RC.bossTrinketState.appliedBoss then
             self:DebugPrint("ReleaseBossTrinketLock (" .. (reason or "unknown") .. "): was " .. tostring(RC.bossTrinketState.appliedBoss), "trinket")
         end
-        RC.bossTrinketState.locked = {}
+        self:ReleaseTrinketHolds(BOSS_HOLDS, reason or "the boss changed")
         RC.bossTrinketState.appliedBoss = nil
         RC.bossTrinketState.appliedRaid = nil
-        RC.bossTrinketState.deathSwap = nil
-        RC.bossTrinketState.lockEngagedAt = nil
     end
 
     -- Boss and trash gear swaps differ in exactly one thing: a boss config

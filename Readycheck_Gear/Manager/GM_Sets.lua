@@ -101,9 +101,25 @@ function GM:FindBagCopy(itemId, enchantId)
     return anyB, anyS
 end
 
-function GM:EquipBagItemToSlot(bag, bagSlot, invSlot)
+function GM:EquipBagItemToSlot(bag, bagSlot, invSlot, by)
     if InCombatLockdown() then return false end
-    return (RC.Equip:BagToSlot(bag, bagSlot, invSlot, { by = "gearset", cursor = "backpack" }))
+    return (RC.Equip:BagToSlot(bag, bagSlot, invSlot, { by = by or "gearset", cursor = "backpack" }))
+end
+
+-- A slot a boss's or a route's swap is putting on right now is held for
+-- it (GearHands.lua): a set going on meanwhile - the after-kill set, lazy
+-- mode, a situation set, a queued set - leaves it out instead of taking
+-- turns with that swap. A set you pick yourself frees its slots first
+-- (GearHands:PickSet), so it goes on whole. Returns `exclude` with the
+-- held slots added (a new table; the one given is not changed).
+function GM.HeldSlotsOut(exclude)
+    local GH = RC.GearHands
+    if not GH then return exclude end
+    local out = {}
+    if exclude then for k, v in pairs(exclude) do out[k] = v end end
+    GH:ClaimedSlots(out)
+    if next(out) == nil then return exclude end
+    return out
 end
 
 function GM:EquipSetInstant(setName, excludeSlots)
@@ -116,6 +132,7 @@ function GM:EquipSetInstant(setName, excludeSlots)
     if not set or not set.equip then
         return RC:EquipGearSet(setName)
     end
+    excludeSlots = GM.HeldSlotsOut(excludeSlots)
 
     -- Resolve the 16/17 weapon swap before the generic slot loop below -
     -- otherwise both weapons would be seen as "elsewhere" targets and the
@@ -237,6 +254,7 @@ function GM:EquipSet(setName, instant)
     local _setEx = self.queuedSetSlotExclusions
         and self.queuedSetSlotExclusions[setName]
     if _setEx then self.queuedSetSlotExclusions[setName] = nil end
+    _setEx = GM.HeldSlotsOut(_setEx)
     if not self.sets[setName] then
         return false
     end

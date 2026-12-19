@@ -767,6 +767,8 @@ function GM:GetOrCreateMenuButton(index)
 
                 if button == "RightButton" then return end
 
+                -- your pick: the slots it sets are yours (GearHands.lua)
+                if RC.GearHands then RC.GearHands:PickSet(self.setName) end
                 if InCombatLockdown() then
                     if RC and RC.QueueGearSwap then
                         RC:QueueGearSwap(self.setName)
@@ -894,6 +896,8 @@ function GM:GetOrCreateMenuButton(index)
                     end)
                 end
             else
+                -- your pick: the slot is yours (GearHands.lua)
+                if itemData and RC.GearHands then RC.GearHands:PickSlots(GM.currentMenuSlot) end
                 if itemData and itemData.isEmpty and InCombatLockdown() then
                     -- one queued unequip (it finds a free bag when it runs),
                     -- replacing any pick still waiting for this slot
@@ -932,6 +936,7 @@ function GM:GetOrCreateMenuButton(index)
                     end
                     -- the two slots trade items (queued if combat blocks it)
                     if targetSlot ~= itemData.pairedSlot then
+                        if RC.GearHands then RC.GearHands:PickSlots(itemData.pairedSlot, targetSlot) end
                         if InCombatLockdown() then
                             RC:DropQueuedPicksForSlot(itemData.pairedSlot, targetSlot)
                         end
@@ -958,6 +963,7 @@ function GM:GetOrCreateMenuButton(index)
                     end
                     -- in combat it queues, replacing any pick (here or on
                     -- the trinket bar) still waiting for that slot
+                    if RC.GearHands then RC.GearHands:PickSlots(targetSlot) end
                     if InCombatLockdown() then RC:DropQueuedPicksForSlot(targetSlot) end
                     GM:SafeSwapBagToSlot(itemData.bag, itemData.slot, targetSlot, itemData.link)
                     GM:HideMenu()

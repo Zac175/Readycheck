@@ -68,6 +68,25 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.26",
+            date = "2026-12-18",
+            title = "Boss pages, routes and trinket swaps work together",
+            sections = {
+                {
+                    type = "fixed",
+                    items = {
+                        "Routes: after a few bosses in one raid, a route's after-kill gear could stop swapping at all.",
+                        "Boss pages and routes: after a kill they no longer undo each other's gear swaps.",
+                        "After a kill: gear you change yourself is no longer swapped back.",
+                        "After a kill: a trinket or item you don't carry is skipped, with no warning or retries.",
+                        "Trinket auto-swap: a trinket you put on yourself is no longer swapped back. An on-use one stays until you've used it.",
+                        "Trinket auto-swap: a route's or boss page's after-kill trinket now stays on for the next boss.",
+                        "Raid profile picker: logging out while it was open counted as an answer, so it didn't ask again.",
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.25",
             date = "2026-12-15",
             title = "The game's Edit Mode is its own again",

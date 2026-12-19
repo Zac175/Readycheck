@@ -58,6 +58,21 @@ local _tes = RC._tes
             end
         end
 
+        -- only what this character carries (several characters can share
+        -- one raid profile): an item not there is not asked for, locked,
+        -- retried or warned about (GearHands.lua)
+        local GH = RC.GearHands
+        if GH then
+            if trinket1 and trinket1 ~= 0 and not GH:Owns(trinket1) then trinket1 = nil end
+            if trinket2 and trinket2 ~= 0 and not GH:Owns(trinket2) then trinket2 = nil end
+            if nonTrinketSlots then
+                for invSlot, itemId in pairs(nonTrinketSlots) do
+                    if not GH:Owns(itemId) then nonTrinketSlots[invSlot] = nil end
+                end
+                if not next(nonTrinketSlots) then nonTrinketSlots = nil end
+            end
+        end
+
         local hasTrinkets   = trinket1 or trinket2
         local hasOtherSlots = nonTrinketSlots ~= nil
         local gearSetName   = options.gearSetName
@@ -83,8 +98,6 @@ local _tes = RC._tes
 
         RC.gearSwapState._swapGen = (RC.gearSwapState._swapGen or 0) + 1
 
-        RC.gearSwapState._verifyGen = (RC.gearSwapState._verifyGen or 0) + 1
-
         RC.gearSwapState.engagedInCombat = nil
 
         if UnitExists("target") then
@@ -93,10 +106,10 @@ local _tes = RC._tes
         RC.gearSwapState._postSwapActiveSet   = nil
         RC.gearSwapState._postSwapActiveUntil = nil
 
-        -- Engage the boss trinket lock BEFORE any gear moves so the trinket
-        -- auto-swap can never race the boss swap and yank a boss trinket.
-        -- Trinkets sourced from the full set (not just per-slot overrides)
-        -- are locked too.
+        -- Hold the boss's trinket slots BEFORE any gear moves so the trinket
+        -- auto-swap can never race the boss swap and yank a boss trinket
+        -- (ONE HOLD PER TRINKET SLOT, TSS_Locks.lua). Trinkets sourced from
+        -- the full set (not just per-slot overrides) are held too.
         local setTrinket1, setTrinket2
         if hasFullSet then
             local GMset = self.GearManager and self.GearManager.sets
@@ -123,21 +136,13 @@ local _tes = RC._tes
             encounterName and RC.bossTrinketState
             and RC.bossTrinketState.appliedBoss == encounterName
         if (lockT1 or lockT2) and RC.bossTrinketState and not wasAlreadyLockedForBoss then
-            if RC.bossTrinketState.appliedBoss then
-                RC:ReleaseBossTrinketLock("new boss target")
-            end
-            RC.bossTrinketState.locked = {}
-            -- A previous boss's death swap engages the lock without setting
-            -- appliedBoss, so the ReleaseBossTrinketLock above does not run
-            -- and .deathSwap survives into this fresh engage. Left behind it
-            -- makes an engage lock look like a death lock, which is what the
-            -- route-swap guards read to decide whether they may take a slot.
-            RC.bossTrinketState.deathSwap = nil
-            if lockT1 then RC.bossTrinketState.locked[1] = lockT1 end
-            if lockT2 then RC.bossTrinketState.locked[2] = lockT2 end
+            -- a new boss: the last boss's pull and after-kill holds go (the
+            -- after-kill ones carry no boss, so they go here either way)
+            RC:ReleaseBossTrinketLock("new boss target")
+            if lockT1 and RC.GearHands:Owns(lockT1) then RC:HoldTrinket(1, lockT1, "boss") end
+            if lockT2 and RC.GearHands:Owns(lockT2) then RC:HoldTrinket(2, lockT2, "boss") end
             RC.bossTrinketState.appliedBoss   = encounterName
             RC.bossTrinketState.appliedRaid   = raidName
-            RC.bossTrinketState.lockEngagedAt = GetTime()
         end
 
         -- A GearManager-native set equips synchronously, so the per-slot
@@ -199,12 +204,20 @@ local _tes = RC._tes
 
         local myGen = RC.gearSwapState._swapGen or 0
 
+        -- a slot you change yourself after the target swap is yours: its
+        -- checks and retries leave it alone (GearHands.lua)
+        local engagedAt = RC.gearSwapState.engageHandledTime
         local function BuildWantMap()
             local m = {}
             if trinket1 and trinket1 ~= 0 then m[13] = trinket1 end
             if trinket2 and trinket2 ~= 0 then m[14] = trinket2 end
             if nonTrinketSlots then
                 for s, id in pairs(nonTrinketSlots) do m[s] = id end
+            end
+            if GH then
+                for s in pairs(m) do
+                    if GH:TouchedSince(s, engagedAt) then m[s] = nil end
+                end
             end
             return m
         end
@@ -457,12 +470,10 @@ local _tes = RC._tes
         RC.gearSwapState = RC.gearSwapState or {}
 
         if (trinket1 or trinket2) and RC.bossTrinketState then
-            RC.bossTrinketState.locked = RC.bossTrinketState.locked or {}
-            if trinket1 then RC.bossTrinketState.locked[1] = trinket1 end
-            if trinket2 then RC.bossTrinketState.locked[2] = trinket2 end
+            if trinket1 and RC.GearHands:Owns(trinket1) then RC:HoldTrinket(1, trinket1, "boss") end
+            if trinket2 and RC.GearHands:Owns(trinket2) then RC:HoldTrinket(2, trinket2, "boss") end
             RC.bossTrinketState.appliedBoss = encounterName
             RC.bossTrinketState.appliedRaid = raidName
-            RC.bossTrinketState.lockEngagedAt = GetTime()
         end
 
         if hasSet then

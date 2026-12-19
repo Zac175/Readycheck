@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------
--- Readycheck - Runtime Glue: Trinket Intent, ADDON_LOADED, Macro Migration
--- Tracks "why is this trinket about to swap" (trinketIntent / pending
--- indicators), handles the ADDON_LOADED bootstrap (SavedVariables
+-- Readycheck - Runtime Glue: Pending Trinkets, ADDON_LOADED, Macro Migration
+-- Shows which trinket is about to swap in (the pending indicators),
+-- handles the ADDON_LOADED bootstrap (SavedVariables
 -- migration, companion addon auto-enable, RC:Initialize/OnEnable), and
 -- rewrites old WarriorReminder-named macros to Readycheck on login.
 ------------------------------------------------------------------------
@@ -77,15 +77,6 @@ end
 
 -- ============================================================
 -- ============================================================
-RC.trinketIntent = {}
-
-function RC:SetTrinketIntent(slotNumber, source)
-    if slotNumber ~= 13 and slotNumber ~= 14 then return end
-    self.trinketIntent[slotNumber] = { source = source, t = GetTime() }
-    self:DebugPrint("Trinket intent slot " .. slotNumber .. " -> " .. source, "trinket")
-    self:RefreshPendingTrinketIndicators()
-end
-
 do
     local rf = CreateFrame("Frame")
     rf:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -241,11 +232,16 @@ function RC:MacroEquip(spec, slotNumber)
         return
     end
     local inCombat = InCombatLockdown()
+    -- your pick: the slot is yours (GearHands.lua)
+    if self.GearHands then self.GearHands:PickSlots(slotNumber) end
     if slotNumber == 13 or slotNumber == 14 then
         local pd = self.pendingDeathTrinketSwap or { boss = "Macro" }
         pd.boss = pd.boss or "Macro"
         pd.src = "macro"
         if slotNumber == 13 then pd.slot1 = itemId else pd.slot2 = itemId end
+        pd.since = pd.since or GetTime()
+        pd.at = pd.at or {}
+        pd.at[slotNumber] = GetTime()
         self.pendingDeathTrinketSwap = pd
         if self.RefreshPendingTrinketIndicators then self:RefreshPendingTrinketIndicators() end
         if inCombat then
@@ -260,6 +256,9 @@ function RC:MacroEquip(spec, slotNumber)
         ps.boss = ps.boss or "Macro"
         ps.src = "macro"
         ps.slots[slotNumber] = itemId
+        ps.since = ps.since or GetTime()
+        ps.at = ps.at or {}
+        ps.at[slotNumber] = GetTime()
         self.pendingDeathSlotSwap = ps
         if inCombat then
             self:Print(shownName .. RCL[" queued for slot "] .. slotNumber .. RCL[" - equips when combat ends."])
@@ -268,12 +267,6 @@ function RC:MacroEquip(spec, slotNumber)
             self:Print(RCL["Equipping "] .. shownName .. RCL[" to slot "] .. slotNumber .. ".")
         end
     end
-end
-
-function RC:HasFreshManualTrinketIntent(slotNumber, maxAge)
-    local it = self.trinketIntent[slotNumber]
-    return it ~= nil and it.source ~= "tss"
-        and (GetTime() - it.t) <= (maxAge or 10)
 end
 
 function RC:OnDisable()

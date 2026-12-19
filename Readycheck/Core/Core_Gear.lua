@@ -299,7 +299,8 @@ function RC:TrinketMenuState()
     return true, Runs(0), Runs(1)
 end
 
-function RC:FastEquipItem(item, invSlot)
+-- by: who the equip engine records the move as (default "gearset")
+function RC:FastEquipItem(item, invSlot, by)
     if not item or item == 0 or not invSlot then return false end
     if InCombatLockdown() then return false end
     local wantId = item
@@ -312,11 +313,11 @@ function RC:FastEquipItem(item, invSlot)
     if pref ~= nil and RC.GearManager and RC.GearManager.FindBagCopy then
         local pb, ps = RC.GearManager:FindBagCopy(wantId, pref)
         if pb then
-            RC.GearManager:EquipBagItemToSlot(pb, ps, invSlot)
+            RC.GearManager:EquipBagItemToSlot(pb, ps, invSlot, by)
             return true
         end
     end
-    RC.Equip:ByName(item, invSlot, { by = "gearset" })
+    RC.Equip:ByName(item, invSlot, { by = by or "gearset" })
     return true
 end
 
@@ -600,6 +601,11 @@ function RC:EquipItemRackSet(setName, attemptNumber)
         end
     end
 
+    -- ItemRack moves these: known as Readycheck's, not taken for yours
+    for slot in pairs(ItemRackUser.Sets[setName]) do
+        local slotId = tonumber(slot)
+        if slotId then RC.Equip:Mark(slotId, "gearset", nil) end
+    end
     if ItemRack then
     ItemRack.EquipSet(setName)
     self.itemRackIntegration.lastGlobalSwap = currentTime

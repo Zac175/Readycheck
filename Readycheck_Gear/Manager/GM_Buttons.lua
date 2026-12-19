@@ -834,6 +834,8 @@ function GM:ClickPinned(slot)
             self:Print(RCL["Pinned set no longer exists: "] .. tostring(def.set))
             return
         end
+        -- your pick: the slots it sets are yours (GearHands.lua)
+        if RC.GearHands then RC.GearHands:PickSet(def.set) end
         if InCombatLockdown() then
             if RC and RC.QueueGearSwap then
                 RC:QueueGearSwap(def.set)
@@ -846,6 +848,7 @@ function GM:ClickPinned(slot)
 
     elseif def.kind == "item" then
         local invSlot = def.invSlot or 16
+        if RC.GearHands then RC.GearHands:PickSlots(invSlot) end
         if GetInventoryItemID("player", invSlot) == def.itemId then
             self:Print((def.name or "Item") .. RCL[" is already equipped"])
             return

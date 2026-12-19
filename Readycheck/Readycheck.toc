@@ -1,8 +1,8 @@
 ## Interface: 11509, 20506, 16001
-## Title: |cffd6a640Readycheck|r |cff999999v5.0.25|r
+## Title: |cffd6a640Readycheck|r |cff999999v5.0.26|r
 ## Notes: The Complete Character Toolkit - reminders, consumables, gear, trinket swaps, TTK modeling and more
 ## Author: Zac
-## Version: 5.0.25
+## Version: 5.0.26
 ## IconTexture: Interface\AddOns\Readycheck\Media\Checkmark
 ## SavedVariables: ReadycheckDB, WarriorReminderDB
 ## X-Category: Combat
@@ -148,6 +148,9 @@ Systems\BagIndex.lua
 # The one place that physically moves gear (busy and lock checks, gear-only
 # free bag slots, queued swaps checked against the item meant for them).
 Systems\EquipEngine.lua
+# Who has the say over a gear slot: your own change wins, only items you
+# carry are swapped, one automatic swap per slot at a time.
+Systems\GearHands.lua
 # One shared read of the player's buffs and debuffs, re-read once after
 # each aura change, for every feature that used to scan them itself.
 Systems\AuraIndex.lua

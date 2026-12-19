@@ -1115,17 +1115,14 @@ initFrame:SetScript("OnEvent", function()
                     RC:DebugPrint("Swapback skipped: item " .. target .. " is already worn in the other trinket slot", "gear")
                     return
                 end
-                -- this is Readycheck's own swap, not the player's: the
-                -- auto-swap must not read it as a manual pick and pin it
-                local sys = RC.trinketSwapSystem
-                local st = sys and sys.trinketStates and sys.trinketStates["slot" .. (slot - 12)]
-                if st then st.expectedItemId = target end
             end
             -- The record stays until PLAYER_EQUIPMENT_CHANGED shows the
             -- slot holding something else, so an equip that silently fails
             -- (item not in bags) is tried again on the next use or, while
             -- the cooldown still runs, the next login.
-            RC:FastEquipItem(target, slot)
+            -- (recorded as the swap-back: the trinket auto-swap's hold
+            -- leaves it free, as after its own swaps - TSS_Locks.lua)
+            RC:FastEquipItem(target, slot, "swapback")
             RC:DebugPrint("Swapback: slot " .. slot .. " -> item " .. target .. " (" .. why .. ")", "gear")
         end
 

@@ -1271,6 +1271,8 @@ CMD(function(cmd, args, msg, isWarrior)
                 return
             end
             RC._macroSwapLockUntil = nowT + 1.2
+            -- your macro: the slots the set sets are yours (GearHands.lua)
+            if RC.GearHands then RC.GearHands:PickSet(setName) end
             if InCombatLockdown() then
                 if RC._lastMacroQueuedSet == setName then
                     RC:DebugPrint("Macro gearset ignored - '" .. setName .. "' already queued for combat end", "gear")

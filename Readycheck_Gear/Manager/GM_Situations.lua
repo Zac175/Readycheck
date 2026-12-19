@@ -120,17 +120,8 @@ local function Drinking()
         drinkName = (fn and fn(SG.DRINK)) or false
     end
     if not drinkName then return false end
-    if AuraUtil and AuraUtil.FindAuraByName then
-        return AuraUtil.FindAuraByName(drinkName, "player", "HELPFUL") ~= nil
-    end
-    if UnitBuff then
-        for i = 1, 40 do
-            local name = UnitBuff("player", i)
-            if not name then return false end
-            if name == drinkName then return true end
-        end
-    end
-    return false
+    -- (the shared read of your buffs: RC.Auras)
+    return RC.Auras:BuffNamed(drinkName) ~= nil
 end
 SG.Drinking = Drinking
 

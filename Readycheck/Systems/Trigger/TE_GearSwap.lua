@@ -92,9 +92,9 @@ local ABILITY_READY_TTL = 1.0
     function RC:GetActiveOverrideSlots()
         local owned = {}
         local bts = RC.bossTrinketState
-        if bts and bts.locked then
-            if bts.locked[1] then owned[13] = true end
-            if bts.locked[2] then owned[14] = true end
+        if RC.IsBossTrinketLocked then
+            if RC:IsBossTrinketLocked(1) then owned[13] = true end
+            if RC:IsBossTrinketLocked(2) then owned[14] = true end
         end
         local pdt = RC.pendingDeathTrinketSwap
         if pdt then
@@ -141,9 +141,9 @@ local ABILITY_READY_TTL = 1.0
     function RC:GetOnTargetOverrideSlots(bossName)
         local owned = {}
         local bts = RC.bossTrinketState
-        if bts and bts.locked then
-            if bts.locked[1] then owned[13] = true end
-            if bts.locked[2] then owned[14] = true end
+        if RC.IsBossTrinketLocked then
+            if RC:IsBossTrinketLocked(1) then owned[13] = true end
+            if RC:IsBossTrinketLocked(2) then owned[14] = true end
         end
         if RC._pendingOnTargetSlots then
             for s, id in pairs(RC._pendingOnTargetSlots) do
@@ -167,6 +167,20 @@ local ABILITY_READY_TTL = 1.0
                     end
                 end
             end
+        end
+        -- the on-target set is put back on when it is knocked off while the
+        -- boss is up; a slot you changed yourself since targeting the boss is
+        -- not knocked off, it is yours, and a slot a swap is still putting
+        -- on is that swap's (GearHands.lua)
+        local GH = RC.GearHands
+        if GH then
+            local since = self.gearSwapState and self.gearSwapState.engageHandledTime
+            if since then
+                for sl = 1, 19 do
+                    if GH:TouchedSince(sl, since) then owned[sl] = true end
+                end
+            end
+            GH:ClaimedSlots(owned)
         end
         return owned
     end
@@ -282,8 +296,28 @@ local ABILITY_READY_TTL = 1.0
         -- exclusion set or a retry could equip over a slot the first pass spared.
         if attempt == 1 then
             self.gearSwapState._postSwapOverrideSlots = self:GetActiveOverrideSlots()
+            local killAt = self.gearSwapState._killAt
+            self.gearSwapState._postSwapSince = (killAt and GetTime() - killAt < 60) and killAt or GetTime()
         end
-        local overrideSlots = self.gearSwapState._postSwapOverrideSlots or self:GetActiveOverrideSlots()
+        -- Left out as well, on every attempt (GearHands.lua): a slot you
+        -- changed yourself since the kill, one a boss's or a route's swap is
+        -- still putting on, and a piece of the set this character does not
+        -- carry - which used to fail the check, re-equip the whole set
+        -- three times over whatever you had changed, and then warn.
+        local overrideSlots = {}
+        for sl in pairs(self.gearSwapState._postSwapOverrideSlots or self:GetActiveOverrideSlots()) do
+            overrideSlots[sl] = true
+        end
+        local GH = RC.GearHands
+        if GH then
+            GH:ClaimedSlots(overrideSlots)
+            local since = self.gearSwapState._postSwapSince
+            for sl, wantId in pairs(GetSetSlotMap(targetSet) or {}) do
+                if GH:TouchedSince(sl, since) or not GH:Owns(wantId) then
+                    overrideSlots[sl] = true
+                end
+            end
+        end
 
         -- A set slot saved as 0 means "unequip", so its wantId is 0 and an
         -- empty slot (which reads nil) is the match. Comparing nil to 0
@@ -293,8 +327,10 @@ local ABILITY_READY_TTL = 1.0
             local map = GetSetSlotMap(setName)
             if not map then return true, nil end
             local mismatches = {}
+            local since = self.gearSwapState._postSwapSince
             for slot, wantId in pairs(map) do
-                if not overrideSlots[slot] then
+                if not overrideSlots[slot]
+                   and not (GH and GH:TouchedSince(slot, since)) then
                     local haveId = GetInventoryItemID and GetInventoryItemID("player", slot) or nil
                     if (haveId or 0) ~= wantId then
                         mismatches[#mismatches + 1] = slot
@@ -333,21 +369,13 @@ local ABILITY_READY_TTL = 1.0
                 self.gearSwapState._postSwapActiveSet   = nil
                 self.gearSwapState._postSwapActiveUntil = nil
 
-                -- A locked trinket that no longer matches what is equipped was
-                -- legitimately overwritten by the post-combat set, so drop the
-                -- lock instead of letting it fight the next auto-swap.
-                if RC.bossTrinketState and RC.bossTrinketState.locked then
-                    local locked = RC.bossTrinketState.locked
-                    local e13 = GetInventoryItemID and GetInventoryItemID("player", 13) or nil
-                    local e14 = GetInventoryItemID and GetInventoryItemID("player", 14) or nil
-                    if locked[1] and locked[1] ~= e13 then locked[1] = nil end
-                    if locked[2] and locked[2] ~= e14 then locked[2] = nil end
-                    if not locked[1] and not locked[2] then
-                        RC.bossTrinketState.deathSwap = nil
-                        RC.bossTrinketState.appliedBoss = nil
-                        RC.bossTrinketState.appliedRaid = nil
-                        if debugGearEnabled then self:DebugPrint("Post-combat: trinket lock fully cleared (post-combat set overwrote both slots)", "gear") end
-                    end
+                -- A boss-held trinket the post-combat set took off has let go
+                -- of its slot (TrinketHold checks); with none left the boss
+                -- the gear was for is done.
+                if RC.bossTrinketState and RC.IsBossTrinketLocked
+                   and not RC:IsBossTrinketLocked(1) and not RC:IsBossTrinketLocked(2) then
+                    RC.bossTrinketState.appliedBoss = nil
+                    RC.bossTrinketState.appliedRaid = nil
                 end
             elseif attempt < MAX_ATTEMPTS then
                 if debugGearEnabled then
@@ -735,17 +763,18 @@ local ABILITY_READY_TTL = 1.0
         if not setName or setName == "" then return end
 
         -- The player has chosen after a kill. A post-combat set still
-        -- waiting to land, its retries and the 5s post-kill verify would
-        -- all pull the gear back, so they stand down. A preview is not a
-        -- kill: whatever swap is pending belongs to something else.
+        -- waiting to land and its retries would pull the gear back, so they
+        -- stand down. A preview is not a kill: whatever swap is pending
+        -- belongs to something else.
         local st = self.gearSwapState
         if st and not preview then
             st.postCombatSet = nil
             st._postSwapActiveSet, st._postSwapActiveUntil = nil, nil
             st._swapGen = (st._swapGen or 0) + 1
-            st._verifyGen = (st._verifyGen or 0) + 1
         end
 
+        -- your pick: the slots it sets are yours (GearHands.lua)
+        if RC.GearHands then RC.GearHands:PickSet(setName) end
         if InCombatLockdown() then
             self:QueueGearSwap(setName)
             self:Print(RCL["Queued gear set: "] .. setName)
@@ -807,22 +836,15 @@ local ABILITY_READY_TTL = 1.0
         if self.RunPendingDeathSlotSwap then self:RunPendingDeathSlotSwap() end
     end
 
-    -- Safety net run 5s after ENCOUNTER_END: re-applies whatever of the death
-    -- overrides and post-combat set failed to land. vgen is the generation
-    -- stamped at kill time, so a newer encounter cancels this pass.
-    function RC:VerifyPostCombatGear(bossName, vgen, attempt, announce)
-        attempt = attempt or 1
+    -- The gear sim's last step (/rc gearsim): says which of a boss's
+    -- after-kill gear is on and which is not. It only looks.
+    -- (It also ran 5s after every real kill and put back whatever was not
+    -- on - a second swap on top of the one already running, over slots you
+    -- had changed yourself and items the character did not carry. The swaps
+    -- now finish their own work: GearHands.lua, RunPendingDeathTrinketSwap,
+    -- RunPendingDeathSlotSwap, AttemptPostCombatGearSwap.)
+    function RC:VerifyPostCombatGear(bossName)
         if not bossName then return end
-        if not self:FeatureOn("boss_gear_kill") then return end
-        if RC.gearSwapState and vgen and RC.gearSwapState._verifyGen ~= vgen then return end
-        -- Waits out combat at 2s intervals, capped at 20 attempts (~40s).
-        if InCombatLockdown() or UnitAffectingCombat("player") then
-            if attempt <= 20 then
-                C_Timer.After(2, function() RC:VerifyPostCombatGear(bossName, vgen, attempt + 1, announce) end)
-            end
-            return
-        end
-
         local raidName = (RC.bossTrinketState and RC.bossTrinketState.appliedRaid)
                        or (self.GetEffectiveRaidName and self:GetEffectiveRaidName())
                        or nil
@@ -835,116 +857,50 @@ local ABILITY_READY_TTL = 1.0
         local fe    = bossCfg.forceEquip
         local gsCfg = bossCfg.abilities and bossCfg.abilities.gearswap
         local postCombatSet = gsCfg and gsCfg.postCombatSet
-        local hasPost = postCombatSet and postCombatSet ~= ""
 
-        local deathT1 = fe and (fe.deathSlot1 or (fe.onDeath and fe.onDeath[13]))
-        local deathT2 = fe and (fe.deathSlot2 or (fe.onDeath and fe.onDeath[14]))
-        local deathSlotsMap = nil
-        local deathEnchants = nil
-        if fe and fe.onDeath then
-            for invSlot, itemId in pairs(fe.onDeath) do
-                if invSlot ~= 13 and invSlot ~= 14 and itemId and itemId ~= 0 then
-                    deathSlotsMap = deathSlotsMap or {}
-                    deathSlotsMap[invSlot] = itemId
-                    local e = fe.onDeathEnchant and fe.onDeathEnchant[invSlot]
-                    if e and e ~= 0 then
-                        deathEnchants = deathEnchants or {}
-                        deathEnchants[invSlot] = e
-                    end
+        -- slot -> item the boss's after-kill gear puts there; its own
+        -- slots first, then the set's other slots
+        local want = {}
+        if fe then
+            local t1 = fe.deathSlot1 or (fe.onDeath and fe.onDeath[13])
+            local t2 = fe.deathSlot2 or (fe.onDeath and fe.onDeath[14])
+            if t1 and t1 ~= 0 then want[13] = t1 end
+            if t2 and t2 ~= 0 then want[14] = t2 end
+            for invSlot, itemId in pairs(fe.onDeath or {}) do
+                if invSlot ~= 13 and invSlot ~= 14 and itemId and itemId ~= 0 then want[invSlot] = itemId end
+            end
+        end
+        if postCombatSet and postCombatSet ~= "" then
+            local sd = self.GearManager and self.GearManager.sets and self.GearManager.sets[postCombatSet]
+            for slot, link in pairs((sd and sd.equip) or {}) do
+                if type(slot) == "number" and want[slot] == nil then
+                    local id = (link == 0) and 0 or tonumber(tostring(link):match("item:(%d+)")) or tonumber(link)
+                    if id then want[slot] = id end
                 end
             end
         end
 
-        if not hasPost and not deathT1 and not deathT2 and not deathSlotsMap then
-            return
-        end
-
-        local GetID = GetInventoryItemID
-        local reapplied = {}
-
-        if deathT1 or deathT2 then
-            local e13 = GetID and GetID("player", 13) or nil
-            local e14 = GetID and GetID("player", 14) or nil
-            local miss1 = deathT1 and deathT1 ~= 0 and e13 ~= deathT1
-            local miss2 = deathT2 and deathT2 ~= 0 and e14 ~= deathT2
-            if miss1 or miss2 then
-                RC.pendingDeathTrinketSwap = {
-                    src = "boss",
-                    slot1 = deathT1, slot2 = deathT2, boss = resolved,
-                    hasFullSet = hasPost and true or false,
-                }
-                if self.RunPendingDeathTrinketSwap then self:RunPendingDeathTrinketSwap() end
-                reapplied[#reapplied + 1] = "death trinkets"
+        local GH = RC.GearHands
+        local since = (RC.gearSwapState and RC.gearSwapState._killAt) or 0
+        local off, yours, missing = {}, {}, {}
+        for slot, id in pairs(want) do
+            local have = GetInventoryItemID("player", slot)
+            if (have or 0) ~= id then
+                if GH and GH:TouchedSince(slot, since) then yours[#yours + 1] = slot
+                elseif GH and not GH:Owns(id) then missing[#missing + 1] = slot
+                else off[#off + 1] = slot end
             end
         end
-
-        if deathSlotsMap then
-            local anyMiss = false
-            for invSlot, itemId in pairs(deathSlotsMap) do
-                local have, haveEnch = self:GetEquippedIdEnchant(invSlot)
-                local wantEnch = deathEnchants and deathEnchants[invSlot]
-                if have ~= itemId or (wantEnch and wantEnch ~= 0 and haveEnch ~= wantEnch) then
-                    anyMiss = true; break
-                end
-            end
-            if anyMiss then
-                RC.pendingDeathSlotSwap = {
-                    src = "boss",
-                    slots = deathSlotsMap, enchants = deathEnchants, boss = resolved,
-                    hasFullSet = hasPost and true or false,
-                }
-                if self.RunPendingDeathSlotSwap then self:RunPendingDeathSlotSwap() end
-                reapplied[#reapplied + 1] = "death slots"
-            end
-        end
-
-        -- Death overrides outrank the post-combat set: any slot they own is
-        -- excluded from the set mismatch scan below.
-        if hasPost then
-            local skip = {}
-            if deathT1 and deathT1 ~= 0 then skip[13] = true end
-            if deathT2 and deathT2 ~= 0 then skip[14] = true end
-            if deathSlotsMap then for s in pairs(deathSlotsMap) do skip[s] = true end end
-
-            local sd = (self.db and self.db.gearSets and self.db.gearSets[postCombatSet])
-                    or (self.GearManager and self.GearManager.sets and self.GearManager.sets[postCombatSet])
-            local src = sd and (sd.equip or sd.items or sd.slots)
-            local setMismatch = false
-            if src then
-                for slot, link in pairs(src) do
-                    if type(slot) == "number" and not skip[slot] and link then
-                        local wantId = nil
-                        if type(link) == "string" then wantId = tonumber(link:match("item:(%d+)"))
-                        elseif type(link) == "number" then wantId = link
-                        elseif type(link) == "table" and link.itemId then wantId = link.itemId end
-                        if wantId then
-                            -- wantId 0 = unequip: an empty slot is the match
-                            local haveId = GetID and GetID("player", slot) or nil
-                            if (haveId or 0) ~= wantId then setMismatch = true; break end
-                        end
-                    end
-                end
-                if setMismatch then
-                    RC.gearSwapState = RC.gearSwapState or {}
-                    RC.gearSwapState.postCombatSet = postCombatSet
-                    RC.gearSwapState.postCombatBoss = resolved
-                    if self.AttemptPostCombatGearSwap then self:AttemptPostCombatGearSwap(postCombatSet) end
-                    reapplied[#reapplied + 1] = "set '" .. postCombatSet .. "'"
-                end
-            end
-        end
-
-        local resultMsg
-        if #reapplied > 0 then
-            resultMsg = "Post-combat gear verify (" .. resolved .. "): re-applied missing " .. table.concat(reapplied, ", ")
+        table.sort(off) table.sort(yours) table.sort(missing)
+        local msg = "After-kill gear (" .. resolved .. "): "
+        if #off == 0 then
+            msg = msg .. "all on"
         else
-            resultMsg = "Post-combat gear verify (" .. resolved .. "): all post-combat gear verified equipped"
+            msg = msg .. "not on in slots " .. table.concat(off, ", ")
         end
-        if announce then
-            RC:Print(resultMsg)
-        else
-            RC:DebugPrint(resultMsg, "gear")
-        end
+        if #yours > 0 then msg = msg .. "; changed by you: " .. table.concat(yours, ", ") end
+        if #missing > 0 then msg = msg .. "; not carried: " .. table.concat(missing, ", ") end
+        RC:Print(msg)
     end
 
     function RC:StartGearSwapSim(bossInput)
@@ -1050,7 +1006,7 @@ local ABILITY_READY_TTL = 1.0
 
             C_Timer.After(4, function()
                 self:Print(RCL["|cff66ccff[3/3]|r Verifying everything landed..."])
-                if self.VerifyPostCombatGear then self:VerifyPostCombatGear(canonicalName, nil, nil, true) end
+                if self.VerifyPostCombatGear then self:VerifyPostCombatGear(canonicalName) end
                 self:Print(RCL["|cff66ccffGear Sim complete.|r Re-equip your normal set when you are done testing."])
             end)
         end)

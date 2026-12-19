@@ -60,6 +60,13 @@ function E:LastMove(invSlot)
     return lastMove[invSlot]
 end
 
+-- A move Readycheck made some other way (a batch unequip, an ItemRack set
+-- it put on): recorded like the engine's own, so the change it causes is
+-- known for Readycheck's and not taken for the player's (GearHands.lua).
+function E:Mark(invSlot, by, itemId)
+    Note(invSlot, by, itemId)
+end
+
 local function BagLocked(bag, slot)
     local info = GetInfo(bag, slot)
     return type(info) == "table" and info.isLocked and true or false

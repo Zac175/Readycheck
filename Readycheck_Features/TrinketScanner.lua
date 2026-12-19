@@ -498,9 +498,8 @@ local function InitializeTrinketScanner()
         local foundBuff = false
         local now = GetTime()
 
-        for i = 1, 40 do
-            local name, icon, count, debuffType, duration, expirationTime, source, isStealable, nameplateShowPersonal, spellId = UnitBuff("player", i)
-            if not name then break end
+        for _, a in ipairs(RC.Auras:Buffs()) do
+            local name, duration, expirationTime, spellId = a.name, a.duration, a.expirationTime, a.spellId
 
             -- "Recent" = applied within the last 2 seconds, i.e. still
             -- carrying all but 2s of its full duration.

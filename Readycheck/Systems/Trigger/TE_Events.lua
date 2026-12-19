@@ -691,6 +691,12 @@ end
 
         local wasEncounterName = RC.activeEncounterName
         local wasEncounterRaid = RC.activeEncounterRaid
+        -- the moment of the kill: what you change yourself after it is
+        -- yours, whatever the after-kill gear says (GearHands.lua)
+        if success == 1 then
+            RC.gearSwapState = RC.gearSwapState or {}
+            RC.gearSwapState._killAt = GetTime()
+        end
         -- the encounter's start, kept for the kill handler below: a kill
         -- made after the player died has no live fight left to time it from
         RC._endedEncounter = { name = wasEncounterName, raid = wasEncounterRaid, startTime = RC._encounterStartTime }
@@ -721,18 +727,18 @@ end
             RC.RaidRoute:OnEncounterEnd(wasEncounterName or encounterName, success)
         end
 
-        -- PLAYER_REGEN_ENABLED can land before ENCOUNTER_END. If it did, the
-        -- post-combat swap never ran because the state was still armed, so
-        -- fire it here now that the kill is confirmed.
+        -- The kill's gear, when combat ended before the game said the boss
+        -- died: the boss page's after-kill requests queued just above (with
+        -- the route step's added in) and its after-kill set run now. Only
+        -- the set used to; the trinkets and slot items waited for the end of
+        -- the NEXT fight, and a check 5s later put them on in their place.
         if success == 1
-           and RC.gearSwapState
-           and RC.gearSwapState.postCombatSet
-           and RC.gearSwapState.postCombatSet ~= ""
            and not InCombatLockdown()
-           and RC.FireDeathGearSwap then
-            RC:DebugPrint(
-                "ENCOUNTER_END: firing deferred post-combat swap (regen fired before encounter end)",
-                "gear")
+           and RC.FireDeathGearSwap
+           and ((RC.gearSwapState and RC.gearSwapState.postCombatSet
+                 and RC.gearSwapState.postCombatSet ~= "")
+                or RC.pendingDeathTrinketSwap or RC.pendingDeathSlotSwap) then
+            RC:DebugPrint("ENCOUNTER_END: combat already over - the kill's gear goes on now", "gear")
             RC:FireDeathGearSwap()
         end
 
@@ -742,19 +748,6 @@ end
            and not RC.gearSwapState.engagedInCombat then
             RC.gearSwapState.engagedInCombat = wasEncounterName
             RC:DebugPrint("ENCOUNTER_END kill: re-stamped engagedInCombat for " .. tostring(wasEncounterName), "gear")
-        end
-
-        -- 5s after the kill, confirm the post-combat gear actually landed.
-        -- _verifyGen is stamped now and re-checked then, so a new encounter
-        -- starting inside that window cancels this pass.
-        if success == 1 and wasEncounterName then
-            RC.gearSwapState = RC.gearSwapState or {}
-            RC.gearSwapState._verifyGen = (RC.gearSwapState._verifyGen or 0) + 1
-            local _vgen = RC.gearSwapState._verifyGen
-            local _vboss = wasEncounterName
-            C_Timer.After(5, function()
-                if RC.VerifyPostCombatGear then RC:VerifyPostCombatGear(_vboss, _vgen) end
-            end)
         end
 
         -- Wipe: release the boss trinket lock and clear the engage dedupe so the

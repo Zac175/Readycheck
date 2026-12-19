@@ -164,45 +164,21 @@ do
         return issecret ~= nil and (issecret(a.spellId) or issecret(a.name)
             or issecret(a.auraInstanceID) or issecret(a.duration))
     end
+    -- (from the shared aura read, RC.Auras: an aura the game hides is not
+    -- in it, so it is not seeded either)
     function RC:SeedAuraLedger()
         local led = RC._auraInstanceSpell
         local ledName, ledDur = RC._auraInstanceName, RC._auraInstanceDur
-        if C_UnitAuras and C_UnitAuras.GetBuffDataByIndex then
-            for i = 1, 40 do
-                local a
-                if issecret ~= nil then
-                    -- (Forever can refuse the read outright: the end of the list)
-                    local ok, r = pcall(C_UnitAuras.GetBuffDataByIndex, "player", i)
-                    a = ok and r or nil
-                else
-                    a = C_UnitAuras.GetBuffDataByIndex("player", i)
-                end
-                if not a or SecretAura(a) then break end
-                if a.auraInstanceID and a.spellId then
-                    led[a.auraInstanceID] = a.spellId
-                end
-                if a.auraInstanceID and WatchedByName(a) then
-                    ledName[a.auraInstanceID] = a.name
-                    ledDur[a.auraInstanceID]  = a.duration or 0
-                end
-            end
-        end
-        if C_UnitAuras and C_UnitAuras.GetDebuffDataByIndex then
-            for i = 1, 40 do
-                local a
-                if issecret ~= nil then
-                    local ok, r = pcall(C_UnitAuras.GetDebuffDataByIndex, "player", i)
-                    a = ok and r or nil
-                else
-                    a = C_UnitAuras.GetDebuffDataByIndex("player", i)
-                end
-                if not a or SecretAura(a) then break end
-                if a.auraInstanceID and a.spellId then
-                    led[a.auraInstanceID] = a.spellId
-                end
-                if a.auraInstanceID and WatchedByName(a) then
-                    ledName[a.auraInstanceID] = a.name
-                    ledDur[a.auraInstanceID]  = a.duration or 0
+        for pass = 1, 2 do
+            local list = (pass == 1) and RC.Auras:Buffs() or RC.Auras:Debuffs()
+            for _, e in ipairs(list) do
+                local inst = e.instance
+                if inst and not (issecret ~= nil and issecret(inst)) then
+                    if e.spellId then led[inst] = e.spellId end
+                    if WatchedByName(e) then
+                        ledName[inst] = e.name
+                        ledDur[inst]  = e.duration or 0
+                    end
                 end
             end
         end

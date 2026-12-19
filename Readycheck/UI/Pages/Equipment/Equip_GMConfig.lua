@@ -48,6 +48,7 @@ local C, GetCardBg, GetGearSetPreviewPath, TEXT = _seq.C, _seq.GetCardBg, _seq.G
             GM:Print(RCL["In combat the preview does not swap gear - use your gear buttons."])
             return
         end
+        if RC.GearHands then RC.GearHands:PickSet(name) end
         GM:EquipSet(name)
     end
 

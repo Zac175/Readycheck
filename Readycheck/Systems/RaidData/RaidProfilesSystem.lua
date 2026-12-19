@@ -1017,6 +1017,19 @@ local function InitializeRaidProfiles()
         frame.title = title
 
         local function ClosePicker()
+            -- an answer (a profile, lazy mode, Not now or the X): the raid is
+            -- not asked about again for 12 hours. Only an answer counts - a
+            -- picker still up at a logout asks again at the next login
+            -- (2026-12-17, Zac: "we zone in once logout run to where the
+            -- first boss is logout login then go" - the picker that came up
+            -- at the zone-in was taken as answered, and the whole raid ran
+            -- on whatever profile happened to be on).
+            if frame.askRaid and RC.db then
+                RC.db.profilePicker = RC.db.profilePicker or {}
+                RC.db.profilePicker.lastPromptedRaid = frame.askRaid
+                RC.db.profilePicker.lastPromptedTime = time()
+            end
+            frame.askRaid = nil
             if RC.UI.PopOut then RC.UI:PopOut(frame, 0.1) else frame:Hide() end
         end
         frame.ClosePicker = ClosePicker
@@ -1391,11 +1404,8 @@ local function InitializeRaidProfiles()
         frame:Raise()
         frame.SyncBody()
 
-        if RC.db then
-            RC.db.profilePicker = RC.db.profilePicker or {}
-            RC.db.profilePicker.lastPromptedRaid = raidName
-            RC.db.profilePicker.lastPromptedTime = time()
-        end
+        -- (counted as asked once it is answered: ClosePicker)
+        frame.askRaid = raidName
     end
 
     -- Re-prompt for the same raid roughly once per lockout window, not on

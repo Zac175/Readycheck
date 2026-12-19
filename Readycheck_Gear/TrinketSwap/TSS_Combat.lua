@@ -34,13 +34,10 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         C_Timer.After(0.6, function()
             system.combatStateStable = true
         end)
+        self:NoteTrinketHoldsFight(inCombat)
 
         if not inCombat then
             C_Timer.After(0.8, function()
-                if RC:HasFreshManualTrinketIntent(13) or RC:HasFreshManualTrinketIntent(14) then
-                    RC:DebugPrint("TSS post-combat equip yielded to manual trinket intent", "trinket")
-                    return
-                end
                 if not InCombatLockdown() and self.db.trinketSwap.enabled and self.db.trinketSwap.autoSwapActive then
                     RC:RefreshTrinketScan()
                     self:UpdateTrinketStates()
@@ -90,11 +87,6 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             if Profiler then Profiler:StopTiming("TrinketRotation") end
             return
         end
-        if RC.HasFreshManualTrinketIntent and RC:HasFreshManualTrinketIntent(INVENTORY_SLOTS[slotNumber], 120) then
-            if Profiler then Profiler:StopTiming("TrinketRotation") end
-            return
-        end
-
         local inventorySlot = INVENTORY_SLOTS[slotNumber]
         local currentItemId = GetInventoryItemID("player", inventorySlot)
         if not currentItemId then
@@ -103,19 +95,14 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         end
 
         do
-            -- Boss-death trinket swap is still being sequenced (8s window
-            -- set in RunPendingDeathTrinketSwap): hold rotation so it
-            -- cannot race or yank a trinket mid-application.
-            local bts = RC.bossTrinketState
-            local hold = bts and bts.deathTrinketApplyingSlots
-                         and bts.deathTrinketApplyingSlots[slotNumber]
-                         and GetTime() < (bts.deathTrinketApplyingUntil or 0)
+            -- A boss's or a route's after-kill trinket swap holds its slots
+            -- for exactly as long as it runs, its wait for a trinket buff
+            -- to end included (GearHands.lua): rotation never races it.
+            local hold = RC.GearHands and RC.GearHands:IsClaimed(INVENTORY_SLOTS[slotNumber]) or false
             if not hold then
-                -- Also holds for a plain combat-blocked swap (src="tss"
-                -- from SwapTrinket), not just a boss-death swap; only
-                -- RunPendingDeathTrinketSwap/FireDeathGearSwap clears
-                -- this, so it must fire after combat or the slot stays
-                -- held indefinitely.
+                -- and a swap asked for this slot that waits for combat to
+                -- end (an after-kill swap, a trinket bar or macro pick made
+                -- in combat) until it runs
                 local pdt = RC.pendingDeathTrinketSwap
                 if pdt then
                     if (slotNumber == 1 and pdt.slot1 and pdt.slot1 ~= 0)
@@ -131,14 +118,13 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             end
         end
 
-        local pinnedItem = system.manualSwapItem[slotKey]
-        if pinnedItem then
-            if pinnedItem == currentItemId then
-                if Profiler then Profiler:StopTiming("TrinketRotation") end
-                return
-            end
-            system.manualSwapItem[slotKey] = nil
-            system.manualSwapActive[slotKey] = false
+        -- a boss's trinket, an after-kill one, your own pick: held
+        -- (ONE HOLD PER TRINKET SLOT, TSS_Locks.lua)
+        local held = self:TrinketHold(slotNumber)
+        if held then
+            self:DebugPrint("Slot " .. slotNumber .. ": " .. tostring(held.item) .. " held (" .. held.kind .. ") - rotation leaves it", "trinket")
+            if Profiler then Profiler:StopTiming("TrinketRotation") end
+            return
         end
 
         local state = system.trinketStates[slotKey]
@@ -155,69 +141,6 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 .. string.format("%.1f", state.lockedOutUntil - now) .. "s - holding", "trinket")
             if Profiler then Profiler:StopTiming("TrinketRotation") end
             return
-        end
-
-        if self:IsBossTrinketLocked(slotNumber) then
-            local lockedId = RC.bossTrinketState.locked[slotNumber]
-            if lockedId ~= currentItemId then
-                -- The boss swap may still be in flight (swap throttle, casting,
-                -- cross-slot sequencing, engage retries). During the engage
-                -- grace window, hold rotation instead of releasing the lock -
-                -- releasing here let auto-swap yank boss trinkets mid-equip.
-                if GetTime() - (RC.bossTrinketState.lockEngagedAt or 0) < 12 then
-                    self:DebugPrint("Slot " .. slotNumber .. ": boss trinket swap in flight - holding rotation", "trinket")
-                    if Profiler then Profiler:StopTiming("TrinketRotation") end
-                    return
-                end
-                if self.ReleaseDeathSwapLockForSlot then self:ReleaseDeathSwapLockForSlot(slotNumber) end
-                RC.bossTrinketState.locked[slotNumber] = nil
-            else
-                local notUsed = state.isOnUse and not state.wasOnCooldown
-                local timeSinceCD = state.cooldownDetectedAt > 0 and (now - state.cooldownDetectedAt) or 0
-                local buffActive = state.isOnUse and (timeSinceCD < 3 or self:IsTrinketBuffActive(currentItemId))
-                if not state.isOnUse then
-                    -- A passive trinket can never be "used", so a death-swap
-                    -- lock on it would never release and the slot would be
-                    -- frozen forever. Release the death lock once a queued
-                    -- on-use trinket is ready; engage boss locks still hold.
-                    local ds = RC.bossTrinketState.deathSwap
-                    local isDeathLock = ds and ((slotNumber == 1 and ds.slot1 == currentItemId)
-                                             or (slotNumber == 2 and ds.slot2 == currentItemId))
-                    local readyId = nil
-                    if isDeathLock then
-                        local q = self:GetActiveQueue(slotNumber)
-                        if q then
-                            for _, qId in ipairs(q) do
-                                if qId and qId ~= 0 and qId ~= currentItemId and self:IsTrinketOnUse(qId) then
-                                    local loc = self:FindTrinketInBags(qId)
-                                    if loc and self:IsBagTrinketReady(qId, PRE_EQUIP_WINDOW) then
-                                        readyId = qId
-                                        break
-                                    end
-                                end
-                            end
-                        end
-                    end
-                    if not readyId then
-                        if Profiler then Profiler:StopTiming("TrinketRotation") end
-                        return
-                    end
-                    if self.ReleaseDeathSwapLockForSlot then self:ReleaseDeathSwapLockForSlot(slotNumber) end
-                    RC.bossTrinketState.locked[slotNumber] = nil
-                    self:DebugPrint("Slot " .. slotNumber .. ": passive death trinket " .. currentItemId
-                        .. " - queued on-use " .. readyId .. " ready, lock released, rotation resumes", "trinket")
-                end
-                if state.isOnUse then
-                    if notUsed or buffActive then
-                        if Profiler then Profiler:StopTiming("TrinketRotation") end
-                        return
-                    end
-                    if self.ReleaseDeathSwapLockForSlot then self:ReleaseDeathSwapLockForSlot(slotNumber) end
-                    RC.bossTrinketState.locked[slotNumber] = nil
-                    self:DebugPrint("Slot " .. slotNumber .. ": override trinket "
-                        .. currentItemId .. " used - lock released, rotation resumes", "trinket")
-                end
-            end
         end
 
         local queue = self:GetRankedQueue(slotNumber)
@@ -585,15 +508,14 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
 
                 RC:EquipTrinketsFromConfig()
 
-                local allPinned = true
+                local allHeld = true
                 for slotNumber = 1, 2 do
-                    local slotKey = SLOT_KEYS[slotNumber]
-                    if not RC.trinketSwapSystem.manualSwapItem[slotKey] then
-                        allPinned = false; break
+                    if not RC:TrinketHold(slotNumber) then
+                        allHeld = false; break
                     end
                 end
-                if allPinned then
-                    RC:DebugPrint("Equip retry loop: all slots pinned - stopping", "trinket")
+                if allHeld then
+                    RC:DebugPrint("Equip retry loop: both slots held - stopping", "trinket")
                     sys.equipRetryActive = false
                     return
                 end
@@ -633,31 +555,6 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         end
     end
 
-    -- Consumes the BAG_UPDATE_COOLDOWN dirty flag raised in TSS_Events.
-    -- BAG_UPDATE_COOLDOWN fires 10-20x/sec in combat, so the actual
-    -- GetInventoryItemCooldown reads happen here on the 1 Hz poll.
-    function RC:CheckDeathSwapLockCooldowns()
-        local tss = self.trinketSwapSystem
-        if not tss or not tss._deathSwapCDDirty then return end
-        tss._deathSwapCDDirty = false
-
-        local st = self.bossTrinketState
-        if not (st and st.deathSwap and st.locked) then return end
-
-        if st.locked[1] then
-            local start, duration = Readycheck.PlainCD(GetInventoryItemCooldown("player", 13))
-            if start and start > 0 and duration and duration > 5 then
-                self:ReleaseDeathSwapLockForSlot(1)
-            end
-        end
-        if st.locked[2] then
-            local start, duration = Readycheck.PlainCD(GetInventoryItemCooldown("player", 14))
-            if start and start > 0 and duration and duration > 5 then
-                self:ReleaseDeathSwapLockForSlot(2)
-            end
-        end
-    end
-
     function RC:StartTrinketPolling()
         if self.trinketSwapSystem.pollingActive then return end
 
@@ -675,8 +572,6 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
 
             RC.trinketSwapSystem.pollCount = RC.trinketSwapSystem.pollCount + 1
 
-            RC:CheckDeathSwapLockCooldowns()
-
             RC:UpdateTrinketStates()
 
             if RC.GearManager and RC.GearManager.UpdateQueueIndicators then
@@ -685,7 +580,6 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
 
             if RC.db.trinketSwap.enabled and RC.db.trinketSwap.autoSwapActive then
                 for slotNumber = 1, 2 do
-                    RC:CheckManualPinExpired(slotNumber)
                     RC:ProcessTrinketRotation(slotNumber)
                 end
             end

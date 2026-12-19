@@ -1298,11 +1298,28 @@ local _rrs = RC._rrs
         -- step we were on again by fingerprint rather than by index.
         if steps and self._anchorList and self._anchorList ~= steps then
             local oldStep, oldIdx = self._anchorStep, self.active or 1
+            -- the old list had nothing to be on (empty, or only switched-off
+            -- steps - a raid profile with no route): there is no place to
+            -- carry over, so the new route starts at its first step. It used
+            -- to be put past its last step, as if finished, and then every
+            -- boss step was "already passed" and no gear went on all raid
+            -- (2026-12-17, Tronlegacy: no swaps after Anub'Rekhan, Faerlina
+            -- or Noth - a raid profile picked at the door does this).
+            local hadGate = false
+            for k = 1, #self._anchorList do
+                if IsGateStep(self._anchorList[k]) then hadGate = true break end
+            end
             local j
             if oldStep then
                 j = FindByFingerprint(StepFingerprint(oldStep), self._anchorIdx or oldIdx)
-            else
+            elseif hadGate then
+                -- past the end of a real route (finished): finished here too
                 j = #steps + 1
+            else
+                self:ClearReminders()
+                self:ResetRuntime(raidName)
+                oldIdx, j = 1, 1
+                adoptedRealRaid = realRaid ~= nil
             end
             if j then
                 local ob = self._stepBase and oldStep and self._stepBase[oldStep]
@@ -2427,12 +2444,22 @@ local _rrs = RC._rrs
                     self._realEncounterFire = nil
                     self:RefreshTracker()
                     self:RefreshUI()
-                -- checkpoint already behind the active step (route was
-                -- advanced past it some other way) - ignore, don't rewind.
+                -- checkpoint already behind the active step (the bosses are
+                -- killed in another order than the route's, or the route was
+                -- moved past it by hand): the route stays where it is, but a
+                -- real pull or kill of this boss still puts its gear on - it
+                -- used to put nothing on.
                 elseif i + 1 <= self.active then
                     RC:DebugPrint("Route: checkpoint '" .. self:StepLabel(step)
                         .. "' already passed (" .. (i + 1) .. " <= "
-                        .. self.active .. ")", "route")
+                        .. self.active .. ")"
+                        .. (synthetic and "" or " - its gear still goes on"), "route")
+                    if not synthetic then
+                        self._lastCheckpoint = cpKey
+                        self._realEncounterFire = true
+                        self:FireStepEquips(step)
+                        self._realEncounterFire = nil
+                    end
                     return
                 else
                     self._lastCheckpoint = cpKey
@@ -2509,22 +2536,31 @@ local _rrs = RC._rrs
     -- (CompleteStep, CatchUpTo, HandleEncounter, AdvanceReminderStep, the
     -- activation auto-fire in UpdateArming) calls in here rather than
     -- equipping anything itself.
+    --
+    -- ONE REQUEST PER MOMENT (2026-12-17, Zac: "the boss pages and routes
+    -- all need to work together and not fight each other ever"). A step's
+    -- trinkets and slot items go into the same after-fight request as the
+    -- boss page's own (RC.pendingDeathTrinketSwap / pendingDeathSlotSwap),
+    -- run by RunPendingDeathTrinketSwap / RunPendingDeathSlotSwap. A slot
+    -- the boss page sets - queued, or already being put on - stays the boss
+    -- page's; the step fills the rest. Nothing here equips a slot a second
+    -- time behind that request's back, so the two never take turns.
     function RR:FireStepEquips(step)
         local a = (step and step.actions) or {}
         if not step then return end
         local label = RCL["Route: "] .. self:StepLabel(step)
         if RC.NoteSwapContext then RC:NoteSwapContext(label) end
+        local GH = RC.GearHands
+        local isBoss = step.type == "encounter" and step.boss and step.boss ~= ""
+        -- a real pull or kill: the boss page's gear arrives by its own
+        -- event (the boss target, ENCOUNTER_END's kill). A route sim or a
+        -- step jumped to by hand has no such event, so the boss page's gear
+        -- is asked for here, the same way the events ask for it.
+        local synthetic = isBoss and not self._realEncounterFire
 
         local gearSet
         if step.type == "encounter" then
-            -- a real boss start/death event already applies its config'd
-            -- gear via a separate hook (see _realEncounterFire callers /
-            -- RC:OnBossUnitDied below); skip here to avoid a double-equip.
-            -- Synthetic fires (sim, manual jump) don't have that hook, so
-            -- they pull the set from config directly via SharedBossSet.
-            if not self._realEncounterFire then
-                gearSet = self:SharedBossSet(step)
-            end
+            if synthetic then gearSet = self:SharedBossSet(step) end
         else
             gearSet = a.gearSet
         end
@@ -2536,125 +2572,116 @@ local _rrs = RC._rrs
             RC:EquipGearSet(gearSet)
         end
 
-        -- route trinket/slot actions use -1 to mean UNEQUIP that slot;
-        -- gear sets elsewhere in the addon use 0 for the same meaning, so
-        -- these two conventions are not interchangeable across systems.
-        local t1 = a.trinket1
-        local t2 = a.trinket2
-        if (t1 and t1 ~= 0) or (t2 and t2 ~= 0) then
-            local existingT = RC.pendingDeathTrinketSwap
-            if existingT and existingT.src == "boss" then
-                RC:DebugPrint(label .. ": trinket swap skipped - boss after-death swap already queued", "route")
-            else
-            RC.pendingDeathTrinketSwap = {
-                slot1 = t1, slot2 = t2,
-                boss = label,
-                src = "route",
-                isRoute = true,
-                hasFullSet = hasSet and true or false,
-            }
-            if RC.SetTrinketIntent then
-                if t1 and t1 ~= 0 then RC:SetTrinketIntent(13, "route") end
-                if t2 and t2 ~= 0 then RC:SetTrinketIntent(14, "route") end
-            end
-            if InCombatLockdown() then
-                RC:DebugPrint(label .. ": trinket swap queued - fires when combat ends", "route")
-                if RC.QueueGearSwap and RC.FindTrinketInBags then
-                    local function previewTrinket(itemId, invSlot)
-                        if not itemId or itemId == 0 then return end
-                        local loc = RC:FindTrinketInBags(itemId)
-                        if loc then
-                            RC:QueueGearSwap({ display = true, inventorySlot = invSlot, bag = loc.bag, slot = loc.slot })
-                        end
-                    end
-                    previewTrinket(t1, 13)
-                    previewTrinket(t2, 14)
+        if synthetic then
+            if step.when == "end" then
+                -- the boss page's after-kill trinkets and slot items: queued
+                -- first, as at a real kill, so the step's own join them
+                if RC.OnBossUnitDied then RC:OnBossUnitDied(nil, step.boss, self.raidName) end
+            elseif step.when == "start" then
+                -- the boss page's on-target gear, as targeting the boss
+                -- would put it on
+                local prof = RC.GetActiveRaidProfile and RC:GetActiveRaidProfile(self.raidName)
+                local b = prof and prof.bosses and prof.bosses[step.boss]
+                if b and b.forceEquip and RC.ApplyBossForceEquip then
+                    RC:ApplyBossForceEquip(b.forceEquip, step.boss, self.raidName)
                 end
-            else
-                if RC.RunPendingDeathTrinketSwap then
-                    RC:RunPendingDeathTrinketSwap()
-                end
-            end
             end
         end
 
-        if a.slots and next(a.slots) then
-            local slotsCopy = {}
-            for invSlot, itemId in pairs(a.slots) do
-                if itemId and itemId ~= 0 then
-                    slotsCopy[invSlot] = itemId
-                end
-            end
-            if next(slotsCopy) then
-                local existingS = RC.pendingDeathSlotSwap
-                if existingS and existingS.src == "boss" then
-                    RC:DebugPrint(label .. ": slot swap skipped - boss after-death swap already queued", "route")
-                    slotsCopy = nil
-                end
-            end
-            if slotsCopy and next(slotsCopy) then
-                RC.pendingDeathSlotSwap = {
-                    slots = slotsCopy,
+        -- route trinket/slot actions use -1 to mean UNEQUIP that slot;
+        -- gear sets elsewhere in the addon use 0 for the same meaning, so
+        -- these two conventions are not interchangeable across systems.
+        local function Unset(v) return not v or v == 0 end
+        -- the boss page has this slot: in its queued request, or in one
+        -- already putting it on (an older route step's still running is
+        -- taken over: the newer step is what you want now)
+        local function BossHas(pend, key, invSlot)
+            if pend and pend.src == "boss" and not Unset(pend[key]) then return true end
+            local h = GH and GH:Holder(invSlot)
+            return h ~= nil and h.src == "boss"
+        end
+
+        local t1, t2 = a.trinket1, a.trinket2
+        if (t1 and t1 ~= 0) or (t2 and t2 ~= 0) then
+            local pend = RC.pendingDeathTrinketSwap
+            local add1 = (t1 and t1 ~= 0 and not BossHas(pend, "slot1", 13)) and t1 or nil
+            local add2 = (t2 and t2 ~= 0 and not BossHas(pend, "slot2", 14)) and t2 or nil
+            if pend and pend.src == "boss" then
+                pend.at = pend.at or {}
+                if add1 then pend.slot1 = add1 pend.at[13] = GetTime() end
+                if add2 then pend.slot2 = add2 pend.at[14] = GetTime() end
+            elseif add1 or add2 then
+                RC.pendingDeathTrinketSwap = {
+                    slot1 = add1, slot2 = add2,
                     boss = label,
                     src = "route",
                     isRoute = true,
                     hasFullSet = hasSet and true or false,
+                    since = GetTime(),
                 }
+            end
+            if add1 or add2 then
                 if InCombatLockdown() then
-                    RC:DebugPrint(label .. ": slot swap queued - fires when combat ends", "route")
-                else
-                    if RC.RunPendingDeathSlotSwap then
-                        RC:RunPendingDeathSlotSwap()
+                    RC:DebugPrint(label .. ": trinket swap queued - fires when combat ends", "route")
+                    if RC.QueueGearSwap and RC.FindTrinketInBags then
+                        local function previewTrinket(itemId, invSlot)
+                            if not itemId then return end
+                            local loc = RC:FindTrinketInBags(itemId)
+                            if loc then
+                                RC:QueueGearSwap({ display = true, inventorySlot = invSlot, bag = loc.bag, slot = loc.slot })
+                            end
+                        end
+                        previewTrinket(add1, 13)
+                        previewTrinket(add2, 14)
                     end
                 end
+            else
+                RC:DebugPrint(label .. ": trinkets left to the boss page's own after-kill trinkets", "route")
             end
         end
 
-        if step.type == "encounter" and step.boss and step.boss ~= ""
-           and not self._realEncounterFire then
-            if step.when == "end" and RC.OnBossUnitDied then
-                RC:OnBossUnitDied(nil, step.boss, self.raidName)
-            end
-            local _, cfgSlots, cfgEnch = StepConfigGear(self, step)
-            if cfgSlots and #cfgSlots > 0 then
-                local function OverridePass(final)
-                    if InCombatLockdown() then return end
-                    local GM = RC.GearManager
-                    for _, o in ipairs(cfgSlots) do
-                        local wantE = cfgEnch and cfgEnch[o.slot]
-                        local worn = GetInventoryItemID("player", o.slot)
-                        local ok = (worn == o.id)
-                        if ok and wantE then
-                            local lk = GetInventoryItemLink("player", o.slot)
-                            local we = tonumber((lk and
-                                lk:match("item:%d+:(%d*)")) or "") or 0
-                            ok = (we == wantE)
-                        end
-                        if not ok then
-                            local done = false
-                            if wantE and GM and GM.FindBagCopy then
-                                local b2, s2 = GM:FindBagCopy(o.id, wantE)
-                                if b2 then
-                                    GM:EquipBagItemToSlot(b2, s2, o.slot)
-                                    done = true
-                                end
-                            end
-                            if not done then
-                                RC:FastEquipItem(o.id, o.slot)
-                            end
-                            RC:DebugPrint("Route: config override slot "
-                                .. o.slot .. " -> item " .. tostring(o.id)
-                                .. (final and " (final verify)" or ""),
-                                "gear")
-                        end
-                    end
+        if a.slots and next(a.slots) then
+            local pendS = RC.pendingDeathSlotSwap
+            local bossS = pendS and pendS.src == "boss" and pendS.slots or nil
+            local add = nil
+            for invSlot, itemId in pairs(a.slots) do
+                local h = GH and GH:Holder(invSlot)
+                if itemId and itemId ~= 0
+                   and Unset(bossS and bossS[invSlot])
+                   and not (h and h.src == "boss") then
+                    add = add or {}
+                    add[invSlot] = itemId
                 end
-                C_Timer.After(0.2, function() OverridePass(false) end)
-                C_Timer.After(0.7, function() OverridePass(false) end)
-                C_Timer.After(1.5, function() OverridePass(true) end)
+            end
+            if add and bossS then
+                pendS.at = pendS.at or {}
+                for invSlot, itemId in pairs(add) do
+                    bossS[invSlot] = itemId
+                    pendS.at[invSlot] = GetTime()
+                end
+            elseif add then
+                RC.pendingDeathSlotSwap = {
+                    slots = add,
+                    boss = label,
+                    src = "route",
+                    isRoute = true,
+                    hasFullSet = hasSet and true or false,
+                    since = GetTime(),
+                }
+            else
+                RC:DebugPrint(label .. ": slot items left to the boss page's own after-kill items", "route")
+            end
+            if add and InCombatLockdown() then
+                RC:DebugPrint(label .. ": slot swap queued - fires when combat ends", "route")
             end
         end
 
+        -- out of combat the request runs now: the step's, the boss page's
+        -- it joined, or (a route sim) the boss page's on its own
+        if not InCombatLockdown() then
+            if RC.pendingDeathTrinketSwap and RC.RunPendingDeathTrinketSwap then RC:RunPendingDeathTrinketSwap() end
+            if RC.pendingDeathSlotSwap and RC.RunPendingDeathSlotSwap then RC:RunPendingDeathSlotSwap() end
+        end
     end
 
     local _potFam

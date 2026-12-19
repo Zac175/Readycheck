@@ -3,7 +3,7 @@
 -- Registers the WoW events that drive scans, combat-state transitions
 -- and boss-fight auto-pause. Bag changes (from the shared bag index) and
 -- PLAYER_EQUIPMENT_CHANGED are debounced with a pending flag + C_Timer
--- before doing any work; BAG_UPDATE_COOLDOWN only raises a dirty flag.
+-- before doing any work.
 ------------------------------------------------------------------------
 local pairs, tostring = pairs, tostring
 local GetTime = GetTime
@@ -22,7 +22,6 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
     local SLOT_KEYS, INVENTORY_SLOTS = _tss.SLOT_KEYS, _tss.INVENTORY_SLOTS
 
     local eventFrame = CreateFrame("Frame")
-    eventFrame:RegisterEvent("BAG_UPDATE_COOLDOWN")
     eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
     eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -79,12 +78,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             return
         end
 
-        if event == "BAG_UPDATE_COOLDOWN" then
-            -- Fires 10-20x/sec in combat, so this handler does no work of
-            -- its own: it only raises a dirty flag that the 1 Hz trinket
-            -- poll consumes (RC:CheckDeathSwapLockCooldowns, TSS_Combat).
-            RC.trinketSwapSystem._deathSwapCDDirty = true
-        elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+        if event == "PLAYER_EQUIPMENT_CHANGED" then
             local slot = ...
             if slot == 13 or slot == 14 then
                 if not RC.trinketSwapSystem.pendingEquipUpdate then
@@ -164,6 +158,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                     local state = RC.trinketSwapSystem.trinketStates[slotKey]
 
                     state.itemId = itemId
+                    state.seen = true
                     state.isOnUse = RC:IsTrinketOnUse(itemId)
 
                     if state.isOnUse then
