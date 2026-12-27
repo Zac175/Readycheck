@@ -858,7 +858,7 @@ function GM:ClickPinned(slot)
             for bagSlot = 1, numSlots do
                 if C_Container.GetContainerItemID(bag, bagSlot) == def.itemId then
                     local link = C_Container.GetContainerItemLink(bag, bagSlot)
-                    self:SafeSwapBagToSlot(bag, bagSlot, invSlot, link)
+                    self:SafeSwapBagToSlot(bag, bagSlot, invSlot, link, true)
                     return
                 end
             end

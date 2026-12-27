@@ -345,7 +345,7 @@ if not RC then return end
     ------------------------------------------------------------------
     local function Motion()
         local db = RC.db
-        if type(db.motion) ~= "table" then db.motion = { enabled = true, speed = 1 } end
+        if type(db.motion) ~= "table" then db.motion = { enabled = true, speed = 1, rise = true } end
         return db.motion
     end
 
@@ -399,6 +399,19 @@ if not RC then return end
         spDesc:SetText(RCL["100% plays every animation at its own length; 200% is twice as fast, 50% half as fast."])
         spDesc:SetTextColor(txtGray.r, txtGray.g, txtGray.b)
         cy = cy - (spDesc:GetStringHeight() or 12) - 10
+
+        self.UI:CreateSettingCheckbox(card, cy, RCL["Windows rise into place"], m.rise ~= false, function(cb)
+            Motion().rise = cb:GetChecked() and true or false
+            self:SaveConfigurationToProfile()
+        end)
+        cy = cy - 22
+        local riseDesc = self:CreateFontString(card, "OVERLAY", nil, 10)
+        riseDesc:SetPoint("TOPLEFT", card, "TOPLEFT", 35, cy)
+        riseDesc:SetPoint("RIGHT", card, "RIGHT", -14, 0)
+        riseDesc:SetJustifyH("LEFT")
+        riseDesc:SetText(RCL["A window fades in while rising a little into its place, and sinks a little as it closes. Off, it only fades."])
+        riseDesc:SetTextColor(txtGray.r, txtGray.g, txtGray.b)
+        cy = cy - (riseDesc:GetStringHeight() or 12) - 10
 
         -- the speed means nothing while animations are off
         RC.UI:SetWidgetEnabled(sp, m.enabled ~= false)

@@ -68,6 +68,33 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.27",
+            date = "2026-12-26",
+            title = "Faster gear swaps, and windows that fade in",
+            sections = {
+                {
+                    type = "added",
+                    items = {
+                        "Windows fade in and rise into place, and move mode opens and closes with a short animation. Appearance, Motion has \"Windows rise into place\".",
+                    },
+                },
+                {
+                    type = "changed",
+                    items = {
+                        "Gear swaps are much faster: a set, a hotswap, a route step or an after-kill swap goes on as soon as the game has finished the last move, instead of waiting out fixed delays.",
+                    },
+                },
+                {
+                    type = "fixed",
+                    items = {
+                        "Trinket bar and gear buttons: a click while that slot was in the middle of a swap was lost. It now goes on as soon as the slot is free.",
+                        "A trinket or set you pick in a fight goes on when the fight ends, also on a boss with its own after-kill gear.",
+                        "A set that moves a ring or trinket to the other slot could end half on.",
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.26",
             date = "2026-12-18",
             title = "Boss pages, routes and trinket swaps work together",

@@ -52,7 +52,8 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
     -- step's, a macro pick made in a fight). As the trinkets
     -- (RunPendingDeathTrinketSwap): only what this character carries, a
     -- slot you change yourself is left to you, the slots are held while it
-    -- runs (GearHands.lua).
+    -- runs (GearHands.lua), and it starts and looks at its result when the
+    -- client has answered, not after a wait (RC.Equip:WhenSettled).
     function RC:RunPendingDeathSlotSwap()
         if not RC.pendingDeathSlotSwap then return end
         local pending = RC.pendingDeathSlotSwap
@@ -98,6 +99,11 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
 
         local MAX_ATTEMPTS, RETRY_GAP = RC:GearSwapRetryCfg()
         local attempt = 0
+        local function Slots()
+            local list = {}
+            for invSlot in pairs(slotsMap) do list[#list + 1] = invSlot end
+            return list
+        end
 
         local function Verify()
             local mismatches = {}
@@ -152,7 +158,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 "boss death: " .. (pending.boss or "?") .. " attempt " .. attempt,
                 enchMap)
 
-            C_Timer.After(0.6, function()
+            RC.Equip:WhenSettled(Slots(), function()
                 -- (a slot changed by you in the meantime is no longer asked for)
                 if not Trim(true) then Done() return end
                 local ok, mismatches = Verify()
@@ -173,8 +179,7 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             end)
         end
 
-        local startDelay = pending.hasFullSet and 1.0 or 0.3
-        C_Timer.After(startDelay, DoAttempt)
+        RC.Equip:WhenSettled(Slots(), DoAttempt)
     end
     function RC:OnBossUnitDied(destGUID, destName, raidNameOpt)
         if not destName then return end
@@ -224,15 +229,6 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         local postCombatSet = bossCfg.abilities
                               and bossCfg.abilities.gearswap
                               and bossCfg.abilities.gearswap.postCombatSet
-        local hasFullSet = postCombatSet and postCombatSet ~= ""
-        if not hasFullSet then
-            local GM = RC.GearManager
-            if GM and GM.settings and GM.settings.fungalBloomEnabled
-            and (GM.settings.fungalBloomActiveSet ~= "" or GM.settings.fungalBloomSet ~= "") then
-                hasFullSet = true
-            end
-        end
-
         if postCombatSet and postCombatSet ~= "" then
             RC.gearSwapState = RC.gearSwapState or {}
             if not RC.gearSwapState.postCombatSet or RC.gearSwapState.postCombatSet == "" then
@@ -288,11 +284,9 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 slot1 = deathT1, slot2 = deathT2,
                 boss = bossName,
                 src = "boss",
-                hasFullSet = hasFullSet,
                 since = GetTime(),
             }
             RC:DebugPrint("Death trinket swap queued for " .. bossName
-                .. (hasFullSet and " (after full set)" or "")
                 .. " - will fire when combat ends", "trinket")
         end
         if hasDeathSlots then
@@ -301,13 +295,11 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 slots = deathSlotsMap,
                 enchants = deathEnchants,
                 boss = bossName,
-                hasFullSet = hasFullSet,
                 since = GetTime(),
             }
             local count = 0
             for _ in pairs(deathSlotsMap) do count = count + 1 end
             RC:DebugPrint("Death slot swap queued for " .. bossName .. " (" .. count .. " slot(s)"
-                .. (hasFullSet and ", after full set" or "")
                 .. ") - will fire when combat ends", "gear")
         end
 
@@ -336,8 +328,10 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             end
         end
 
+        -- (on the next frame, when this kill's other handlers have run; it
+        -- was half a second later)
         if not InCombatLockdown() then
-            C_Timer.After(0.5, function()
+            C_Timer.After(0, function()
                 if InCombatLockdown() then return end
                 if RC.FireDeathGearSwap then
                     RC:FireDeathGearSwap()

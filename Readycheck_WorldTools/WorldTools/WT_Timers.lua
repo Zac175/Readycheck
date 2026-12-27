@@ -436,12 +436,11 @@ end
 -- ============================================================
 -- HERALD DEATHS (combat log, zone gated)
 -- ============================================================
-local cleuFrame = CreateFrame("Frame")
 local cleuOn = false
 
-cleuFrame:SetScript("OnEvent", function()
-    local _, sub, _, _, _, _, _, destGUID = WT._CompatCLEUInfo()
-    if sub ~= "UNIT_DIED" or not destGUID then return end
+-- the death lines only, from Readycheck's one combat-log reader
+local function onDeathLine(_, _, _, _, _, _, _, destGUID)
+    if not destGUID then return end
     local id = tonumber(destGUID:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)"))
     local herald = id and HERALDS[id]
     if not herald then return end
@@ -451,16 +450,16 @@ cleuFrame:SetScript("OnEvent", function()
         LogOny(GetServerTime(), nil, FactionOf(herald.buff), true)
     end
     if WT.Bars then WT.Bars:OnNpcDeath(herald.who, herald.buff) end
-end)
+end
 
 function T:UpdateCLEUZoneGate()
     local want = HERALD_ZONES[GetRealZoneText() or ""] and not _G.READYCHECK_IS_FOREVER and true or false   -- (no combat log on WoW Forever)
     if want == cleuOn then return end
     cleuOn = want
     if want then
-        cleuFrame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+        RC.CombatLog:On("worldTools.heralds", "UNIT_DIED", onDeathLine)
     else
-        cleuFrame:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+        RC.CombatLog:Off("worldTools.heralds")
     end
     Note("combat log " .. (want and "armed" or "released")
         .. " for " .. (GetRealZoneText() or "?"))

@@ -150,8 +150,12 @@ function RC:RegisterEvent(event, unit)
         self:DebugPrint("Blocked UNIT_AURA registration (safe mode)", "event")
         return
     end
-    -- WoW Forever has no combat log for addons: registering it is an error there
-    if event == "COMBAT_LOG_EVENT_UNFILTERED" and _G.READYCHECK_IS_FOREVER then return end
+    -- The combat log is refused here as well: RC.CombatLog (Systems/CombatLog.lua)
+    -- is its one reader, and features ask it for the lines they want.
+    if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+        self:DebugPrint("Blocked COMBAT_LOG_EVENT_UNFILTERED registration: use RC.CombatLog", "event")
+        return
+    end
 
     -- self.events is keyed by event name only, not event+unit. If this
     -- event was already registered for one unit (e.g. UNIT_HEALTH for

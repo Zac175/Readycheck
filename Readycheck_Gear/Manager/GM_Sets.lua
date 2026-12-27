@@ -109,7 +109,8 @@ end
 -- A slot a boss's or a route's swap is putting on right now is held for
 -- it (GearHands.lua): a set going on meanwhile - the after-kill set, lazy
 -- mode, a situation set, a queued set - leaves it out instead of taking
--- turns with that swap. A set you pick yourself frees its slots first
+-- turns with that swap. So is a slot such a swap is about to put on (a
+-- request waiting to run). A set you pick yourself frees its slots first
 -- (GearHands:PickSet), so it goes on whole. Returns `exclude` with the
 -- held slots added (a new table; the one given is not changed).
 function GM.HeldSlotsOut(exclude)
@@ -118,22 +119,32 @@ function GM.HeldSlotsOut(exclude)
     local out = {}
     if exclude then for k, v in pairs(exclude) do out[k] = v end end
     GH:ClaimedSlots(out)
+    GH:AskedSlots(out)
     if next(out) == nil then return exclude end
     return out
 end
 
-function GM:EquipSetInstant(setName, excludeSlots)
-    if not setName or setName == "" then return false end
-    if InCombatLockdown() then
-        RC:QueueGearSwap(setName)
-        return false
-    end
-    local set = self.sets[setName]
-    if not set or not set.equip then
-        return RC:EquipGearSet(setName)
-    end
-    excludeSlots = GM.HeldSlotsOut(excludeSlots)
-
+-- THE ONE WAY A SET GOES ON (2026-12-23, Zac: "sometimes it feels like it
+-- does swaps slow ... i need it to be fast and efficient"). There were two:
+-- this one, which asks for every piece in the same frame (the boss sets),
+-- and a second inside EquipSet for everything else - a set you click, a
+-- hotswap macro, lazy mode, a situation or route set - that put rings on
+-- half a second apart, trinkets a tenth, the shirt three tenths after
+-- them, by timers that guessed at when the client was ready. A set with
+-- two rings and two trinkets took a second and a half to go on, and a
+-- pick made meanwhile was undone by the pieces still to come. Every set
+-- goes on through here now: each piece from its own bag slot or worn
+-- slot, all asked for at once.
+-- A CHAIN is the one thing that cannot be asked for in a single frame: a
+-- ring, trinket or weapon that moves across to the other slot while
+-- another piece comes in behind it. The slot is mid-move from the first
+-- when the second is due, so the second goes in another pass the moment
+-- the client has answered the first (two answers, where the timers took
+-- half a second a step).
+local MAX_PASSES = 3
+local function PlaceSet(self, setName, set, excludeSlots, pass)
+    local E = RC.Equip
+    local again = false
     -- Resolve the 16/17 weapon swap before the generic slot loop below -
     -- otherwise both weapons would be seen as "elsewhere" targets and the
     -- generic path would try to swap them through the same slot twice.
@@ -200,19 +211,24 @@ function GM:EquipSetInstant(setName, excludeSlots)
         if n > 1 then dupCopies[id] = self:FindBagCopiesForID(id, n) end
     end
     for _, m in ipairs(fromSlot) do
+        -- (either end mid-move from a piece before this one: next pass)
+        if E:InFlight(m.slot) or E:InFlight(m.from) then again = true end
         local srcLink = GetInventoryItemLink("player", m.from)
         if not (srcLink and self:GetItemID(srcLink) == m.id) then
             RC:FastEquipItem(m.link, m.slot)
         else
             local destLink = GetInventoryItemLink("player", m.slot)
             if destLink and not self:ItemFitsInvSlot(destLink, m.from) and RC.Equip:FreeBagSlot() then
-                -- off to a bag that takes gear (never a herb, ammo or soul bag)
+                -- off to a bag that takes gear (never a herb, ammo or soul bag);
+                -- the move across follows when that is answered
                 self:SafeUnequipToSlot(m.slot)
+                again = true
             end
             self:SafeSwapSlotToSlot(m.from, m.slot)
         end
     end
     for _, c in ipairs(fromBag) do
+        if E:InFlight(c.slot) then again = true end
         if c.id and dupCopies[c.id] then
             local list = dupCopies[c.id]
             local pref = RC.db and RC.db.itemEnchantPreference
@@ -235,6 +251,11 @@ function GM:EquipSetInstant(setName, excludeSlots)
         else
             RC:FastEquipItem(c.link, c.slot)
         end
+        -- (the gear button shows it at once, as a pick from its menu does)
+        if c.id and self.PredictSlotItem then
+            local icon = (GetItemIcon and GetItemIcon(c.id)) or select(10, GetItemInfo(c.link))
+            self:PredictSlotItem(c.slot, c.id, icon, c.link)
+        end
     end
     self:RunSequencedUnequips(unequips)
     if hadDuplicates then
@@ -243,14 +264,38 @@ function GM:EquipSetInstant(setName, excludeSlots)
             if self.UpdateGearSetButtonIcon then self:UpdateGearSetButtonIcon() end
         end)
     end
-
-    self.lastEquippedSetName = setName
     if self.UpdateAllButtonIcons   then self:UpdateAllButtonIcons()   end
     if self.UpdateGearSetButtonIcon then self:UpdateGearSetButtonIcon() end
+
+    pass = pass or 1
+    if again and pass < MAX_PASSES then
+        E:WhenSettled(nil, function()
+            if InCombatLockdown() then
+                -- a fight began between two answers: the rest goes on after it
+                RC:QueueGearSwap(setName)
+                return
+            end
+            PlaceSet(self, setName, set, excludeSlots, pass + 1)
+        end)
+    end
+end
+
+function GM:EquipSetInstant(setName, excludeSlots)
+    if not setName or setName == "" then return false end
+    if InCombatLockdown() then
+        RC:QueueGearSwap(setName)
+        return false
+    end
+    local set = self.sets[setName]
+    if not set or not set.equip then
+        return RC:EquipGearSet(setName)
+    end
+    PlaceSet(self, setName, set, GM.HeldSlotsOut(excludeSlots))
+    self.lastEquippedSetName = setName
     return true
 end
 
-function GM:EquipSet(setName, instant)
+function GM:EquipSet(setName)
     local _setEx = self.queuedSetSlotExclusions
         and self.queuedSetSlotExclusions[setName]
     if _setEx then self.queuedSetSlotExclusions[setName] = nil end
@@ -308,282 +353,7 @@ function GM:EquipSet(setName, instant)
         return false
     end
 
-    -- The one "put targetLink into slot" primitive, previously copy-pasted
-    -- five times through this function. targetLink == 0 means unequip into
-    -- the first free bag slot; otherwise look for the item already worn in
-    -- another slot first, then in the bags.
-    -- opts (all optional) carries the extra rules only the serialized
-    -- special-slot pass needs:
-    --   skipCheckSlot(checkSlot, targetID) -> true to ignore an equipped slot
-    --   skipBagSlot(bagKey)                -> true to ignore a bag slot
-    --   onBagUsed(bagKey)                  -> called after a bag slot is consumed
-    --   debugNotFound                      -> log when nothing was found
-    -- Returns true when something was placed or unequipped.
-    local function PlaceItemInSlot(slot, targetLink, opts)
-        if targetLink == 0 then
-            if GetInventoryItemLink("player", slot) and RC.Equip:FreeBagSlot() then
-                self:SafeUnequipToSlot(slot)
-                return true
-            end
-            return false
-        end
-
-        local targetID = self:GetItemID(targetLink)
-        local found = false
-
-        for checkSlot = 0, 19 do
-            if checkSlot ~= slot then
-                local skipThisSlot = false
-                if opts and opts.skipCheckSlot then
-                    skipThisSlot = opts.skipCheckSlot(checkSlot, targetID) and true or false
-                end
-
-                if not skipThisSlot then
-                    local equippedLink = GetInventoryItemLink("player", checkSlot)
-                    if equippedLink and self:GetItemID(equippedLink) == targetID then
-                        self:SafeSwapSlotToSlot(checkSlot, slot)
-                        found = true
-                        break
-                    end
-                end
-            end
-        end
-
-        if not found then
-            RC.Bags:Each(function(bag, bagSlot, id)
-                if id ~= targetID then return end
-                local bagKey = bag .. "_" .. bagSlot
-                if opts and opts.skipBagSlot and opts.skipBagSlot(bagKey) then return end
-                self:SafeSwapBagToSlot(bag, bagSlot, slot, C_Container.GetContainerItemLink(bag, bagSlot))
-                if opts and opts.onBagUsed then opts.onBagUsed(bagKey) end
-                found = true
-                return true
-            end)
-        end
-
-        if not found and opts and opts.debugNotFound then
-            GM:DebugPrint("Slot " .. slot .. ": Item not found in bags")
-        end
-
-        return found
-    end
-
-    local swapList = {}
-    for slot, targetLink in pairs(set.equip) do
-        if _setEx and _setEx[slot] then
-            targetLink = nil
-        end
-        local targetID = (targetLink ~= 0) and self:GetItemID(targetLink) or nil
-        local currentLink = GetInventoryItemLink("player", slot)
-        local currentID = currentLink and self:GetItemID(currentLink)
-
-        if currentID ~= targetID then
-            swapList[slot] = targetLink
-        end
-    end
-
-    do
-        local handled16, handled17 = self:ResolveWeaponCrossMove(swapList[16], swapList[17], setName)
-        if handled16 then swapList[16] = nil end
-        if handled17 then swapList[17] = nil end
-    end
-
-    do
-        local unequips = {}
-        for slot, targetLink in pairs(swapList) do
-            if targetLink == 0 then
-                table.insert(unequips, slot)
-                swapList[slot] = nil
-            end
-        end
-        self:RunSequencedUnequips(unequips)
-    end
-
-    local regularSlots = {}
-    local specialSlots = {}
-    local shirtSlot = nil
-
-    local weapon16 = swapList[16]
-    local weapon17 = swapList[17]
-    local needWeaponDelay = false
-
-    -- Equipping the same item id into both weapon slots in one pass can
-    -- have the second PickupInventoryItem grab back the first one before
-    -- it settles - route this case through specialSlots for serialization.
-    if weapon16 and weapon17 and weapon16 ~= 0 and weapon17 ~= 0 then
-        local id16 = self:GetItemID(weapon16)
-        local id17 = self:GetItemID(weapon17)
-        if id16 == id17 then
-            needWeaponDelay = true
-        end
-    end
-
-    -- Per-set flag, with the old hardcoded personal set name kept as the
-    -- fallback so existing saved sets behave exactly as before.
-    local equipShirtWithT2
-    if set.equipShirtWithT2 ~= nil then
-        equipShirtWithT2 = set.equipShirtWithT2 and true or false
-    else
-        equipShirtWithT2 = (setName == "Battle Shout")
-    end
-
-    for slot, targetLink in pairs(swapList) do
-        if instant then
-            if slot == 4 and targetLink ~= 0 then
-                shirtSlot = targetLink
-            else
-                table.insert(regularSlots, {slot = slot, link = targetLink})
-            end
-        elseif slot == 11 or slot == 12 or slot == 13 or slot == 14 then
-            table.insert(specialSlots, {slot = slot, link = targetLink})
-        elseif slot == 16 or slot == 17 then
-            if needWeaponDelay then
-                table.insert(specialSlots, {slot = slot, link = targetLink})
-            else
-                table.insert(regularSlots, {slot = slot, link = targetLink})
-            end
-        elseif slot == 4 then
-            if targetLink == 0 then
-                table.insert(regularSlots, {slot = 4, link = targetLink})
-            elseif equipShirtWithT2 then
-                table.insert(regularSlots, {slot = 4, link = targetLink})
-            else
-                shirtSlot = targetLink
-            end
-        else
-            table.insert(regularSlots, {slot = slot, link = targetLink})
-        end
-    end
-
-    table.sort(specialSlots, function(a, b) return a.slot < b.slot end)
-    table.sort(regularSlots, function(a, b) return a.slot < b.slot end)
-
-    for _, data in ipairs(regularSlots) do
-        local slot = data.slot
-        local targetLink = data.link
-
-        PlaceItemInSlot(slot, targetLink)
-    end
-
-    -- Rings, trinkets, and same-id-in-both-hands weapon swaps are processed
-    -- one at a time via ProcessNextSpecialSlot instead of all at once - firing
-    -- PickupInventoryItem for both ring slots in the same frame lets the
-    -- client's cursor state clobber itself and drop an item.
-    if #specialSlots > 0 then
-        local currentIndex = 1
-        local usedBagSlots = {}
-        local processedSlots = {}
-
-        local function ProcessNextSpecialSlot()
-            if currentIndex > #specialSlots then
-                self:UpdateAllButtonIcons()
-                self:UpdateGearSetButtonIcon()
-                return
-            end
-
-            local data = specialSlots[currentIndex]
-            local slot = data.slot
-            local targetLink = data.link
-            local isLastSlot = (currentIndex == #specialSlots)
-            currentIndex = currentIndex + 1
-
-            if isLastSlot and shirtSlot then
-                local shirtSlotNum = 4
-                local shirtTargetLink = shirtSlot
-
-                -- delayShirt: whether the shirt swap has to wait for the
-                -- special-slot swap in front of it to settle. Per-set flag
-                -- when present, otherwise the legacy set-name behaviour so
-                -- existing sets are unchanged.
-                local delayShirt
-                if set.delayShirt ~= nil then
-                    delayShirt = set.delayShirt and true or false
-                else
-                    delayShirt = (setName ~= "Diamond Flask")
-                end
-
-                if not delayShirt then
-                    PlaceItemInSlot(shirtSlotNum, shirtTargetLink)
-                else
-                    C_Timer.After(0.3, function()
-                        PlaceItemInSlot(shirtSlotNum, shirtTargetLink)
-                    end)
-                end
-            end
-
-            if targetLink == 0 then
-                PlaceItemInSlot(slot, targetLink)
-                processedSlots[slot] = true
-                local delay = (slot == 11 or slot == 12) and 0.5 or 0.1
-                C_Timer.After(delay, ProcessNextSpecialSlot)
-            else
-                local targetID = self:GetItemID(targetLink)
-                local currentLink = GetInventoryItemLink("player", slot)
-                local currentID = currentLink and self:GetItemID(currentLink)
-
-                if currentID == targetID then
-                    processedSlots[slot] = true
-                    ProcessNextSpecialSlot()
-                else
-                    local isWeaponSlot = (slot == 16 or slot == 17)
-
-                    PlaceItemInSlot(slot, targetLink, {
-                        -- Don't steal back a weapon this pass already
-                        -- placed, and don't pull an item out of a slot the
-                        -- same set wants it in.
-                        skipCheckSlot = function(checkSlot, targetID)
-                            if isWeaponSlot and (checkSlot == 16 or checkSlot == 17)
-                               and processedSlots[checkSlot] then
-                                return true
-                            end
-                            local otherTarget   = set.equip[checkSlot]
-                            local otherTargetID = (otherTarget and otherTarget ~= 0) and self:GetItemID(otherTarget) or nil
-                            return otherTargetID == targetID
-                        end,
-                        -- Two weapon slots wanting the same item id must
-                        -- not both consume the same bag slot.
-                        skipBagSlot = function(bagKey)
-                            return isWeaponSlot and usedBagSlots[bagKey]
-                        end,
-                        onBagUsed = function(bagKey)
-                            if isWeaponSlot then
-                                usedBagSlots[bagKey] = true
-                            end
-                        end,
-                        debugNotFound = true,
-                    })
-
-                    processedSlots[slot] = true
-                    local delay = (slot == 11 or slot == 12) and 0.5 or 0.1
-                    C_Timer.After(delay, ProcessNextSpecialSlot)
-                end
-            end
-        end
-
-        ProcessNextSpecialSlot()
-    else
-        if shirtSlot then
-            -- Same per-set delayShirt flag as the special-slot path above,
-            -- with its own legacy set-name fallback for this branch.
-            local delayShirt
-            if set.delayShirt ~= nil then
-                delayShirt = set.delayShirt and true or false
-            else
-                delayShirt = (setName == "Battle Shout" or setName == "Diamond Flask")
-            end
-
-            local shirtDelay = delayShirt and 0.3 or 0
-
-            C_Timer.After(shirtDelay, function()
-                PlaceItemInSlot(4, shirtSlot)
-            end)
-        end
-
-        C_Timer.After(0.5, function()
-            self:UpdateAllButtonIcons()
-            self:UpdateGearSetButtonIcon()
-        end)
-    end
+    PlaceSet(self, setName, set, _setEx)
 
     if set.showHelm ~= nil then
         ShowHelm(set.showHelm and true or false)

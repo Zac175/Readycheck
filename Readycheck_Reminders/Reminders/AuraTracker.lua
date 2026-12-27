@@ -23,11 +23,13 @@
 --   UNIT_AURA                    -> sets a dirty flag, nothing else
 --   PLAYER_TARGET_CHANGED        -> dirty flag + one UnitGUID call + the
 --                                   per-target CLEU cache is cleared
---   COMBAT_LOG_EVENT_UNFILTERED  -> one CombatLogGetCurrentEventInfo,
---                                   two table lookups, at most a
---                                   timestamp and a name written; registered ONLY
---                                   while the debuff tracker has a live
---                                   attackable (boss) target
+--   the combat log               -> the aura lines only, already read
+--                                   by RC.CombatLog (the addon's one
+--                                   reader): two table lookups, at most
+--                                   a timestamp and a name written;
+--                                   asked for ONLY while the debuff
+--                                   tracker has a live attackable
+--                                   (boss) target
 --   zone / rest / roster events  -> RC:QueueVisibilityCheck (0.3s debounce)
 -- Every aura walk, every string and every colour change happens in one
 -- 0.25s ticker per instance (RC.Profiler:TrackTicker), which only runs
@@ -132,7 +134,8 @@ local function InitializeAuraTracker()
     local UnitIsUnit, UnitIsPlayer, UnitIsConnected = UnitIsUnit, UnitIsPlayer, UnitIsConnected
     local UnitInParty, UnitInRaid, GetUnitName = UnitInParty, UnitInRaid, GetUnitName
     local SendChatMessage = SendChatMessage
-    local CombatLogGetCurrentEventInfo = CombatLogGetCurrentEventInfo
+    -- the aura lines a tracker asks RC.CombatLog for
+    local AURA_LINES = { "SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_APPLIED_DOSE", "SPELL_AURA_REMOVED" }
     local CreateFrame, UIParent = CreateFrame, UIParent
     local math_floor, math_max, math_min = math.floor, math.max, math.min
     local string_format, table_sort, table_concat = string.format, table.sort, table.concat
@@ -555,33 +558,30 @@ local function InitializeAuraTracker()
             on = on and true or false
             if on == self.cleuArmed then return end
             self.cleuArmed = on
-            if not self.eventFrame then return end
-            if _G.READYCHECK_IS_FOREVER then return end   -- (no combat log for addons on WoW Forever)
+            local key = "auraTracker." .. spec.key
             if on then
-                self.eventFrame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+                RC.CombatLog:On(key, AURA_LINES, self.onLogLine)
             else
-                self.eventFrame:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+                RC.CombatLog:Off(key)
             end
         end
 
-        -- The whole CLEU handler. No allocation, no API besides the one
-        -- combat-log read; everything else waits for the ticker.
-        function T:OnCLEU()
-            local _, sub, _, _, sourceName, _, _, destGUID, _, _, _, _, spellName = CombatLogGetCurrentEventInfo()
-            if destGUID ~= self.targetGUID then return end
-            local e = self.nameToEntry[spellName]
+        -- The whole combat-log handler: an aura line, already read. No
+        -- allocation, no API; everything else waits for the ticker.
+        function T.onLogLine(_, sub, _, _, sourceName, _, _, destGUID, _, _, _, _, spellName)
+            if destGUID ~= T.targetGUID then return end
+            local e = T.nameToEntry[spellName]
             if not e then return end
-            local rt = self.rt[e.id]
+            local rt = T.rt[e.id]
             if not rt then return end
-            if sub == "SPELL_AURA_APPLIED" or sub == "SPELL_AURA_REFRESH" or sub == "SPELL_AURA_APPLIED_DOSE" then
+            if sub == "SPELL_AURA_REMOVED" then
+                rt.applied.t = nil
+            else
                 rt.applied.t = GetTime()
                 rt.applied.dur = e.baseDuration
                 rt.applied.by = sourceName      -- who to remind if it drops
-                self.dirty = true
-            elseif sub == "SPELL_AURA_REMOVED" then
-                rt.applied.t = nil
-                self.dirty = true
             end
+            T.dirty = true
         end
 
         --------------------------------------------------------------
@@ -1672,10 +1672,6 @@ local function InitializeAuraTracker()
         ev:SetScript("OnEvent", function(_, event, arg1)
             if event == "UNIT_AURA" then
                 if arg1 == spec.unit then T.dirty = true end
-                return
-            end
-            if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-                T:OnCLEU()
                 return
             end
             if event == "PLAYER_TARGET_CHANGED" then

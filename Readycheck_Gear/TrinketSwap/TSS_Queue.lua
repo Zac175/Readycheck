@@ -478,12 +478,14 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
     -- Why an automatic swap of `incomingId` into this slot must not happen,
     -- or nil. mode: nil/"auto" (rotation, config pass), "boss" (a boss
     -- target / engage override: only a running buff stops it), "death"
-    -- (after a boss dies: also not a ready one for one still cooling down).
+    -- (after a boss dies: also not a ready one for one still cooling down),
+    -- "pick" (your own pick, carried out when a fight ended: nothing stops it).
     -- Automatic swaps never take off a ready on-use trinket that belongs in
     -- the slot, unless the incoming one is above it in the slot's queue and
     -- ready itself; nor one that is not in the queue at all (put on by
     -- hand, or moved there) until it has been used.
     function RC:TrinketSwapVeto(slotNumber, incomingId, mode)
+        if mode == "pick" then return nil end
         local why, cur = self:TrinketKeepReason(slotNumber)
         if not why or cur == incomingId then return nil end
         -- a boss's own trinket (on target / engage) goes on as asked

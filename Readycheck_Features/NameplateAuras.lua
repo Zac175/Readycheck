@@ -935,22 +935,38 @@ local function InitializeNameplateAuras()
         end
     end
 
-    -- CLEU is registered only while a warrior in Battle Stance is in combat
-    -- with a boss target, and unregistered the moment any of that stops.
-    -- Project rule reserves COMBAT_LOG_EVENT_UNFILTERED for RC.KillWatch;
-    -- this is the one other reader, kept narrow by the gate below.
+    -- Your own misses, from Readycheck's one combat-log reader
+    -- (RC.CombatLog): a dodge by your target opens the Overpower window.
+    -- missType is payload arg 1 of each line: absolute index 12 for
+    -- SWING_MISSED and 15 for SPELL_MISSED / RANGE_MISSED (spellId, name
+    -- and school take three).
+    local OP_MISS_LINES = { "SWING_MISSED", "SPELL_MISSED", "RANGE_MISSED" }
+    local function onMissLine(_, sub, _, srcGUID, _, _, _, dstGUID, _, _, _, a12, _, _, a15)
+        if srcGUID ~= NA.playerGUID then return end
+        local tg = UnitExists("target") and Readycheck.SafeGUID("target")
+        if not (tg and dstGUID == tg) then return end
+        local miss = a15
+        if sub == "SWING_MISSED" then miss = a12 end
+        if miss == "DODGE" then
+            NA.opDodgeGUID, NA.opDodgeUntil = tg, GetTime() + 5
+            updateOverpower()
+        end
+    end
+
+    -- The miss lines are asked for only while a warrior in Battle Stance
+    -- is in combat with a boss target, and let go the moment any of that
+    -- stops.
     local function updateOPClog()
         local want = NA.isWarrior and NA.opGroup and NA.opGroup.enabled
                      and GetShapeshiftForm() ~= 1
                      and UnitAffectingCombat("player")
                      and UnitExists("target") and isBossUnit("target")
-                     and not _G.READYCHECK_IS_FOREVER   -- (no combat log on WoW Forever)
                      and RC:FeatureOn("overpower_dodge")
         if want and not NA.opClogOn then
-            NA.frame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+            RC.CombatLog:On("nameplateAuras.overpower", OP_MISS_LINES, onMissLine)
             NA.opClogOn = true
         elseif not want and NA.opClogOn then
-            NA.frame:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+            RC.CombatLog:Off("nameplateAuras.overpower")
             NA.opClogOn = false
             NA.opDodgeGUID, NA.opDodgeUntil = nil, 0
         end
@@ -1229,26 +1245,6 @@ local function InitializeNameplateAuras()
             updateOPClog()
         elseif event == "SPELL_UPDATE_USABLE" then
             updateOverpower()
-        elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
-            local _, sub, _, srcGUID, _, _, _, dstGUID = CombatLogGetCurrentEventInfo()
-            if srcGUID == NA.playerGUID then
-                local tg = UnitExists("target") and Readycheck.SafeGUID("target")
-                if tg and dstGUID == tg then
-                    -- missType sits at payload arg 1 for both, which is
-                    -- absolute index 12 for SWING_* and 15 for the SPELL_*
-                    -- and RANGE_* forms (spellId, name, school take 3).
-                    local miss
-                    if sub == "SWING_MISSED" then
-                        miss = select(12, CombatLogGetCurrentEventInfo())
-                    elseif sub == "SPELL_MISSED" or sub == "RANGE_MISSED" then
-                        miss = select(15, CombatLogGetCurrentEventInfo())
-                    end
-                    if miss == "DODGE" then
-                        NA.opDodgeGUID, NA.opDodgeUntil = tg, GetTime() + 5
-                        updateOverpower()
-                    end
-                end
-            end
         elseif event == "UPDATE_SHAPESHIFT_FORM" then
             updateOPClog()
         elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
@@ -1290,6 +1286,7 @@ local function InitializeNameplateAuras()
 
     function NA:Stop()
         self.frame:UnregisterAllEvents()
+        RC.CombatLog:Off("nameplateAuras.overpower")
         if self.ticker then self.ticker:Cancel(); self.ticker = nil end
         for _, plate in pairs(self.activeUnits) do hideAll(plate) end
         self.activeUnits = {}

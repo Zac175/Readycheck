@@ -18,7 +18,7 @@
 --   Readycheck did not make (the character window, TrinketMenu, ItemRack,
 --   an /equip macro).
 --   GH:Touch(slot), GH:PickSlots(...), GH:PickSet(name), GH:TouchedSince(slot, t),
---   GH:LastTouch(slot)
+--   GH:LastTouch(slot), GH:PickedSetSince(name, t)
 --
 --   ONLY WHAT YOU CARRY. An item that is neither worn nor in the bags is
 --   left out of a swap from the start - several characters can share one
@@ -33,6 +33,10 @@
 --   other. A newer swap for the slot takes it over and the older one lets
 --   it go.   GH:Claim(slot, owner), GH:Release(slot, owner), GH:ReleaseAll(owner),
 --            GH:IsClaimed(slot), GH:Holder(slot), GH:ClaimedSlots()
+--   A request still waiting to run (a boss's or a route's after-kill
+--   items, a pick made in a fight) has its slots the same way: a set going
+--   on first leaves them out, instead of putting a piece there for the
+--   request to take off again a moment later.   GH:AskedSlots()
 --
 -- How a change is told apart: the equip engine records every move it
 -- makes (RC.Equip:LastMove). A slot that changes with no Readycheck move on
@@ -85,9 +89,9 @@ function GH:PickSlots(...)
     end
 end
 
--- every slot a gear set sets (a built-in set, or an ItemRack one)
-function GH:PickSet(setName)
-    if type(setName) ~= "string" or setName == "" then return end
+-- the slots a gear set sets (a built-in set, or an ItemRack one), or nil
+local function SetSlots(setName)
+    if type(setName) ~= "string" or setName == "" then return nil end
     local name = setName:gsub("^ItemRack:", "")
     local GM = RC.GearManager
     local set = GM and GM.sets and GM.sets[name]
@@ -95,11 +99,24 @@ function GH:PickSet(setName)
     if not src and ItemRackUser and ItemRackUser.Sets then
         src = ItemRackUser.Sets[name]
     end
-    if type(src) ~= "table" then return end
-    for slot in pairs(src) do
+    return type(src) == "table" and src or nil
+end
+
+-- every slot a gear set sets
+function GH:PickSet(setName)
+    for slot in pairs(SetSlots(setName) or {}) do
         local s = tonumber(slot)
         if s then self:Touch(s) end
     end
+end
+
+-- you picked the set (PickSet) after t
+function GH:PickedSetSince(setName, t)
+    for slot in pairs(SetSlots(setName) or {}) do
+        local s = tonumber(slot)
+        if s and self:TouchedSince(s, t) then return true end
+    end
+    return false
 end
 
 ------------------------------------------------------------------------
@@ -147,6 +164,34 @@ end
 function GH:ClaimedSlots(out)
     out = out or {}
     for s in pairs(claims) do out[s] = true end
+    return out
+end
+
+-- adds the slots a waiting after-kill request names to `out` (made when
+-- nil); returns it. A slot you changed after it was asked for is no
+-- longer the request's (it will leave it, as it does when it runs).
+function GH:AskedSlots(out)
+    out = out or {}
+    local pt = RC.pendingDeathTrinketSwap
+    if pt then
+        for n = 1, 2 do
+            local inv = n + 12
+            local want = pt["slot" .. n]
+            if want and want ~= 0
+               and not self:TouchedSince(inv, (pt.at and pt.at[inv]) or pt.since) then
+                out[inv] = true
+            end
+        end
+    end
+    local ps = RC.pendingDeathSlotSwap
+    if ps and ps.slots then
+        for inv, want in pairs(ps.slots) do
+            if want and want ~= 0
+               and not self:TouchedSince(inv, (ps.at and ps.at[inv]) or ps.since) then
+                out[inv] = true
+            end
+        end
+    end
     return out
 end
 

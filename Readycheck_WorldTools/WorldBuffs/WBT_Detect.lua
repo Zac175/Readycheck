@@ -485,9 +485,9 @@ function Detect:FlowerPicked(flowerKey, otherPlayer)
     WBT:Debug("songflower picked " .. flowerKey .. (otherPlayer and (" by " .. otherPlayer) or ""))
 end
 
-local function onCombatLog()
-    local cleuInfo = RC.WorldTools and RC.WorldTools._CompatCLEUInfo or CombatLogGetCurrentEventInfo
-    local _, subEvent, _, sourceGUID, sourceName, _, _, destGUID, destName, destFlags, _, spellID, spellName = cleuInfo()
+-- every line while in one of the zones below, already read by
+-- Readycheck's one combat-log reader (RC.CombatLog)
+local function onCombatLog(_, subEvent, _, sourceGUID, sourceName, _, _, destGUID, destName, destFlags, _, spellID, spellName)
 
     -- Every sub-event that is not a death or an aura gain only feeds the
     -- Felwood "player seen nearby" table, so the map lookup is skipped
@@ -938,13 +938,13 @@ local cleuActive, unitActive = false, false
 local function updateZoneRegistrations()
     local zone = currentZone()
     cleuZone = zone
-    local wantCleu = (CLEU_ZONES[zone] and not _G.READYCHECK_IS_FOREVER) or false   -- (no combat log on WoW Forever)
+    local wantCleu = CLEU_ZONES[zone] or false
     if wantCleu ~= cleuActive then
         cleuActive = wantCleu
         if wantCleu then
-            eventFrame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+            RC.CombatLog:On("worldBuffDetect", "*", onCombatLog)
         else
-            eventFrame:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+            RC.CombatLog:Off("worldBuffDetect")
         end
     end
     local wantUnit = (zone == capitalZone())
@@ -988,9 +988,7 @@ local function onGuildText(msg, sender)
 end
 
 eventFrame:SetScript("OnEvent", function(_, event, ...)
-    if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-        onCombatLog()
-    elseif event == "CHAT_MSG_GUILD" then
+    if event == "CHAT_MSG_GUILD" then
         local msg, sender = ...
         onGuildText(msg, sender)
     elseif event == "PLAYER_TARGET_CHANGED" then
@@ -1047,8 +1045,8 @@ end)
 
 -- Detection is switched on and off by registering and unregistering the
 -- event set, never by early-returning inside the handlers. The expensive
--- one is COMBAT_LOG_EVENT_UNFILTERED, which updateZoneRegistrations hooks
--- while the player is in a drop zone; leaving that attached while the
+-- one is the combat log, which updateZoneRegistrations asks RC.CombatLog
+-- for while the player is in a drop zone; leaving that attached while the
 -- engine is "off" is precisely the cost the switch exists to remove.
 --
 -- Both are idempotent, so WBT:ApplyEnabledState can call them on every
@@ -1080,9 +1078,10 @@ function Detect:Stop()
     if not Detect._running then return end
     Detect._running = nil
     eventFrame:UnregisterAllEvents()
+    RC.CombatLog:Off("worldBuffDetect")
     -- updateZoneRegistrations only acts on a CHANGE in these two, so they
     -- have to be cleared here. Leave them true and a later Start() would
-    -- believe the combat log is still hooked and never re-register it.
+    -- believe the combat log is still asked for and never ask again.
     cleuActive, unitActive = false, false
     if Detect._warnTicker then
         Detect._warnTicker:Cancel()

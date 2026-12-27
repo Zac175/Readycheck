@@ -288,9 +288,10 @@ local _tes = RC._tes
             C_Timer.After(GAP, function() VerifyAndRetryOverrides(attempt + 1) end)
         end
 
+        -- looked at when the client has answered (it was 0.5s later)
         local function ApplyOverridesAndVerify()
             ApplyOverrides()
-            C_Timer.After(0.5, function() VerifyAndRetryOverrides(1) end)
+            RC.Equip:WhenSettled(nil, function() VerifyAndRetryOverrides(1) end)
         end
 
         if sameFrame then

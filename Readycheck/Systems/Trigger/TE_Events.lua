@@ -550,29 +550,33 @@ end
         -- Any equipment change while a boss set is active can be another addon
         -- or a manual swap undoing it; re-assert the on-target set 1.5s later,
         -- re-checking that the same set and same boss are still in play.
+        -- One look for a run of changes: every piece of a set going on is
+        -- a change of its own, and each used to start a timer and a
+        -- re-equip of the whole set of its own.
         do
             local gs = RC.gearSwapState
             local bossName = gs and gs.lastBossTarget
             if bossName
                and gs.lastEquippedSet
+               and not gs._onTargetLook
                and not InCombatLockdown()
                and UnitExists("target")
                and not UnitIsDead("target")
                and Readycheck.SafeName("target") == bossName then
-                local capturedSet  = gs.lastEquippedSet
-                local capturedBoss = bossName
+                gs._onTargetLook = true
                 C_Timer.After(1.5, function()
-                    if InCombatLockdown() then return end
-                    if not UnitExists("target") or UnitIsDead("target") then return end
-                    if Readycheck.SafeName("target") ~= capturedBoss then return end
+                    -- (the set and the boss as they are by then)
                     local gs2 = RC.gearSwapState
-                    if gs2 and gs2.lastEquippedSet == capturedSet
-                       and gs2.lastBossTarget == capturedBoss then
-                        RC:EquipGearSetFast(capturedSet, RC:GetOnTargetOverrideSlots(capturedBoss))
-                        RC:DebugPrint(
-                            "PLAYER_EQUIPMENT_CHANGED: re-equipping on-target set for live boss: "
-                            .. capturedSet, "gear")
-                    end
+                    if not gs2 then return end
+                    gs2._onTargetLook = nil
+                    local set, boss = gs2.lastEquippedSet, gs2.lastBossTarget
+                    if not (set and boss) or InCombatLockdown() then return end
+                    if not UnitExists("target") or UnitIsDead("target") then return end
+                    if Readycheck.SafeName("target") ~= boss then return end
+                    RC:EquipGearSetFast(set, RC:GetOnTargetOverrideSlots(boss))
+                    RC:DebugPrint(
+                        "PLAYER_EQUIPMENT_CHANGED: re-equipping on-target set for live boss: "
+                        .. set, "gear")
                 end)
             end
         end

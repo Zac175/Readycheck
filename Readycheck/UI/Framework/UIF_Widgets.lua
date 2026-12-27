@@ -4123,7 +4123,7 @@ local S = _uif.S
             local scale = UIParent:GetEffectiveScale()
             m:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale - 4, y / scale + 4)
         end
-        m:Show()
+        RC.UI:PopIn(m, 0.12, true)  -- (the menu fades in, in its place)
         return m
     end
     RC.UI.ShowContextMenu = function(_, items, opts) return CtxShow(items, opts) end

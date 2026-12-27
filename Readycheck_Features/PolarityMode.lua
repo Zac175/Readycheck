@@ -167,8 +167,6 @@ local function InitializePolarityMode()
 
     -- Sapphiron's creature id, parsed out of field 6 of a unit GUID.
     local SAPPHIRON_NPC_ID = 15989
-    local engageWatchFrame
-
     local function GuidIsSapphiron(guid)
         if not guid then return false end
         local unitType, _, _, _, _, npcId = strsplit("-", guid)
@@ -176,38 +174,29 @@ local function InitializePolarityMode()
             and tonumber(npcId) == SAPPHIRON_NPC_ID
     end
 
+    local ENGAGE_KEY = "polarity.engage"
     local function StopEngageWatch()
-        if engageWatchFrame then
-            engageWatchFrame:UnregisterAllEvents()
-            engageWatchFrame:SetScript("OnEvent", nil)
-        end
+        RC.CombatLog:Off(ENGAGE_KEY)
     end
     RC.polarityMode._StopEngageWatch = StopEngageWatch
 
     -- Backstop engage anchor for servers that never fire ENCOUNTER_START:
-    -- registered only while armed, and torn down on the first boss line.
-    -- Project rule reserves COMBAT_LOG_EVENT_UNFILTERED for RC.KillWatch;
-    -- this is a second reader, kept alive only inside the armed window.
-    local function StartEngageWatch()
-        if not engageWatchFrame then
-            engageWatchFrame = CreateFrame("Frame")
+    -- every line from Readycheck's one combat-log reader (RC.CombatLog),
+    -- asked for only while armed and let go on the first boss line.
+    local function OnEngageLine(_, _, _, sourceGUID, _, _, _, destGUID)
+        if not RC.polarityMode.armed then
+            StopEngageWatch()
+            return
         end
-        engageWatchFrame:SetScript("OnEvent", function()
+        if GuidIsSapphiron(sourceGUID) or GuidIsSapphiron(destGUID) then
+            RC:PolarityFireCombatAnchored("CLEU_SAPPHIRON_ENGAGE", true)
             if not RC.polarityMode.armed then
                 StopEngageWatch()
-                return
             end
-            local _, _, _, sourceGUID, _, _, _, destGUID = CombatLogGetCurrentEventInfo()
-            if GuidIsSapphiron(sourceGUID) or GuidIsSapphiron(destGUID) then
-                RC:PolarityFireCombatAnchored("CLEU_SAPPHIRON_ENGAGE", true)
-                if not RC.polarityMode.armed then
-                    StopEngageWatch()
-                end
-            end
-        end)
-        if not _G.READYCHECK_IS_FOREVER then   -- (no combat log on WoW Forever)
-            engageWatchFrame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
         end
+    end
+    local function StartEngageWatch()
+        RC.CombatLog:On(ENGAGE_KEY, "*", OnEngageLine)
     end
 
     -- While this mode owns the fight, the normal reminder engine must stay

@@ -302,7 +302,22 @@ end
 -- All three Safe* helpers below take the same shape: queue the action via
 -- RC:QueueGearSwap and return false instead of touching protected API,
 -- so callers must check the return value rather than assume the swap ran.
-function GM:SafeSwapBagToSlot(bag, bagSlot, inventorySlot, itemLink)
+--
+-- pick (2026-12-23): the player picked this himself (a gear button's menu,
+-- a pinned item). A pick made while the client has the slot or the item
+-- mid-move - an automatic swap going on, the click before it - used to be
+-- turned away by the lock and lost, with nothing said. It is carried out
+-- the moment that move is answered (RC.Equip:OrWhenFree). Never for a
+-- set's own pieces: a set asks for each once.
+local function Pick(pick, try)
+    if pick then
+        RC.Equip:OrWhenFree(nil, try)
+    else
+        try()
+    end
+end
+
+function GM:SafeSwapBagToSlot(bag, bagSlot, inventorySlot, itemLink, pick)
     if InCombatLockdown() then
         RC:QueueGearSwap({
             bag = bag,
@@ -313,7 +328,19 @@ function GM:SafeSwapBagToSlot(bag, bagSlot, inventorySlot, itemLink)
         self:UpdateQueueIndicators()
         return false
     end
+    -- (a pick carried out a moment later finds its item again if the bags
+    -- moved meanwhile)
+    local wantId = pick and itemLink and tonumber(tostring(itemLink):match("item:(%d+)")) or nil
+    Pick(pick, function() return self:SwapBagToSlotNow(bag, bagSlot, inventorySlot, itemLink, wantId) end)
+    return true
+end
 
+-- returns the equip engine's ok, why
+function GM:SwapBagToSlotNow(bag, bagSlot, inventorySlot, itemLink, wantId)
+    if wantId then
+        bag, bagSlot = RC.Equip:ResolveBagItem(bag, bagSlot, wantId)
+        if not bag then return false, "gone" end
+    end
     self.pendingEquipSlot = inventorySlot
     self.pendingEquipBag = bag
     self.pendingEquipBagSlot = bagSlot
@@ -323,7 +350,7 @@ function GM:SafeSwapBagToSlot(bag, bagSlot, inventorySlot, itemLink)
     local incoming = C_Container.GetContainerItemInfo(bag, bagSlot)
 
     -- the cursor is kept for a bind dialog, handled just below
-    local moved = RC.Equip:BagToSlot(bag, bagSlot, inventorySlot, { by = "gearset", cursor = "keep" })
+    local moved, why = RC.Equip:BagToSlot(bag, bagSlot, inventorySlot, { by = "gearset", cursor = "keep" })
 
     if not moved then
         self.pendingEquipSlot = nil
@@ -361,10 +388,10 @@ function GM:SafeSwapBagToSlot(bag, bagSlot, inventorySlot, itemLink)
         end
     end)
 
-    return true
+    return moved, why
 end
 
-function GM:SafeSwapSlotToSlot(fromSlot, toSlot)
+function GM:SafeSwapSlotToSlot(fromSlot, toSlot, pick)
     if InCombatLockdown() then
         RC:QueueGearSwap({
             fromSlot = fromSlot,
@@ -374,18 +401,21 @@ function GM:SafeSwapSlotToSlot(fromSlot, toSlot)
         return false
     end
 
-    local fromID, fromTex, fromLink = GetInventoryItemID("player", fromSlot),
-        GetInventoryItemTexture("player", fromSlot), GetInventoryItemLink("player", fromSlot)
-    local toID, toTex, toLink = GetInventoryItemID("player", toSlot),
-        GetInventoryItemTexture("player", toSlot), GetInventoryItemLink("player", toSlot)
+    Pick(pick, function()
+        local fromID, fromTex, fromLink = GetInventoryItemID("player", fromSlot),
+            GetInventoryItemTexture("player", fromSlot), GetInventoryItemLink("player", fromSlot)
+        local toID, toTex, toLink = GetInventoryItemID("player", toSlot),
+            GetInventoryItemTexture("player", toSlot), GetInventoryItemLink("player", toSlot)
 
-    local ok, why = RC.Equip:SlotToSlot(fromSlot, toSlot, { by = "gearset" })
-    if ok and why ~= "cursor" then
-        -- the two slots trade contents
-        self:PredictSlotItem(toSlot, fromID, fromTex, fromLink)
-        self:PredictSlotItem(fromSlot, toID, toTex, toLink)
-        if RC.PredictTrinketBarMove then RC:PredictTrinketBarMove(toSlot, nil, nil, fromSlot) end
-    end
+        local ok, why = RC.Equip:SlotToSlot(fromSlot, toSlot, { by = "gearset" })
+        if ok and why ~= "cursor" then
+            -- the two slots trade contents
+            self:PredictSlotItem(toSlot, fromID, fromTex, fromLink)
+            self:PredictSlotItem(fromSlot, toID, toTex, toLink)
+            if RC.PredictTrinketBarMove then RC:PredictTrinketBarMove(toSlot, nil, nil, fromSlot) end
+        end
+        return ok, why
+    end)
     return true
 end
 
@@ -407,9 +437,10 @@ end
 
 -- Handles the case a set wants slot 16's item in 17 and vice versa: a plain
 -- swap only needs SafeSwapSlotToSlot, but if one target slot is empty the
--- other weapon has to go to bag first (UnequipToFreeBag) and back in on a
--- delay - PickupInventoryItem right after PutItemInBackpack can miss the
--- item still settling into the bag, hence the 0.4s/0.5s ScheduleStep2 waits.
+-- other weapon has to go to bag first (UnequipToFreeBag) and back in once
+-- that is answered - PickupInventoryItem right after PutItemInBackpack can
+-- miss the item still on its way into the bag. ScheduleStep2 waits for the
+-- client's answer (it was 0.4s by a timer, and once more 0.5s later).
 function GM:ResolveWeaponCrossMove(target16, target17, setName)
     local id16 = (target16 and target16 ~= 0) and self:GetItemID(target16) or nil
     local id17 = (target17 and target17 ~= 0) and self:GetItemID(target17) or nil
@@ -424,14 +455,16 @@ function GM:ResolveWeaponCrossMove(target16, target17, setName)
         return true
     end
 
+    local HANDS = { 16, 17 }
     local function ScheduleStep2(link, slot)
-        C_Timer.After(0.4, function()
+        RC.Equip:WhenSettled(HANDS, function()
             if InCombatLockdown() then
                 if setName then RC:QueueGearSwap(setName) end
                 return
             end
             RC:FastEquipItem(link, slot)
-            C_Timer.After(0.5, function()
+            RC.Equip:WhenSettled(HANDS, function()
+                -- (turned down: once more; a no-op when it is on)
                 if not InCombatLockdown() then
                     RC:FastEquipItem(link, slot)
                 end
@@ -465,7 +498,7 @@ function GM:ResolveWeaponCrossMove(target16, target17, setName)
 end
 
 -- bag/bagSlot may be nil: the first free gear-taking bag slot is used.
-function GM:SafeUnequipToSlot(inventorySlot, bag, bagSlot)
+function GM:SafeUnequipToSlot(inventorySlot, bag, bagSlot, pick)
     if InCombatLockdown() then
         RC:QueueGearSwap({
             inventorySlot = inventorySlot,
@@ -475,11 +508,14 @@ function GM:SafeUnequipToSlot(inventorySlot, bag, bagSlot)
         return false
     end
 
-    local hadItem = GetInventoryItemID("player", inventorySlot) ~= nil
-
-    if RC.Equip:Unequip(inventorySlot, bag, bagSlot, { by = "gearset" }) and hadItem then
-        self:PredictSlotItem(inventorySlot)
-    end
+    Pick(pick, function()
+        local hadItem = GetInventoryItemID("player", inventorySlot) ~= nil
+        local ok, why = RC.Equip:Unequip(inventorySlot, bag, bagSlot, { by = "gearset" })
+        if ok and hadItem then
+            self:PredictSlotItem(inventorySlot)
+        end
+        return ok, why
+    end)
     return true
 end
 
@@ -488,8 +524,8 @@ function GM:RunSequencedUnequips(unequips, _retry)
 
     -- PickupInventoryItem is protected under combat lockdown: calling it in
     -- combat raises ADDON_ACTION_BLOCKED and the unequip is silently dropped.
-    -- The 0.3s retry pass below is the usual way in - combat can start inside
-    -- that window even when the first pass was fine. Queue and resume instead.
+    -- The retry pass below is the usual way in - combat can start before
+    -- the first pass is answered. Queue and resume instead.
     if InCombatLockdown() then
         local q, seen = self._pendingUnequips or {}, {}
         for _, s in ipairs(q) do seen[s] = true end
@@ -545,18 +581,20 @@ function GM:RunSequencedUnequips(unequips, _retry)
                 break
             end
             fired = fired + 1
-            -- (a Readycheck move: known as one, not taken for yours)
-            RC.Equip:Mark(invSlot, "gearset", nil)
             PickupInventoryItem(invSlot)
             C_Container.PickupContainerItem(d.bag, d.slot)
             if CursorHasItem() then
                 PutItemInBackpack()
             end
             ClearCursor()
+            -- (a Readycheck move: known as one, not taken for yours)
+            RC.Equip:Mark(invSlot, "gearset", nil)
         end
     end
 
-    C_Timer.After(0.3, function()
+    -- looked at the moment the client has its answers (it was 0.3s later,
+    -- whatever the answers were doing)
+    RC.Equip:WhenSettled(unequips, function()
         local leftover = {}
         for _, invSlot in ipairs(unequips) do
             if GetInventoryItemLink("player", invSlot) then

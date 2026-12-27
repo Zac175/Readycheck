@@ -244,18 +244,16 @@ local PotionFamily, eventFrame = _rrs.PotionFamily, _rrs.eventFrame
         end)
     end
 
-    -- RC.KillWatch: the addon's only COMBAT_LOG_EVENT_UNFILTERED reader.
+    -- RC.KillWatch: which mobs died. It asks Readycheck's one combat-log
+    -- reader (RC.CombatLog) for the death lines only.
     -- New features register via RC:KillWatchRegister(id, set, cb), set
     -- keyed by CanonMob(name); the route registers as "route" and gets
     -- back its own configured mob name as the payload in OnHostileDeath.
     do
-        local DEATH_SUBEVENTS = {
-            UNIT_DIED = true, UNIT_DESTROYED = true, SPELL_INSTAKILL = true,
-        }
+        local DEATH_SUBEVENTS = { "UNIT_DIED", "UNIT_DESTROYED", "SPELL_INSTAKILL" }
         local KW = { consumers = {}, n = 0 }
         RC.KillWatch = KW
-        -- (no frame where there is no combat log to read: Core_Flavor)
-        local kwFrame = RC:FeatureOn("kill_watch") and CreateFrame("Frame") or RC.FlavorNullFrame
+        local OnDeath
 
         -- one creature, one death: an instakill logs SPELL_INSTAKILL and
         -- then UNIT_DIED for the same GUID, which counted twice for every
@@ -265,15 +263,15 @@ local PotionFamily, eventFrame = _rrs.PotionFamily, _rrs.eventFrame
         local DEATH_DEDUPE = 5
         local deadCur, deadPrev, deadT0 = {}, {}, 0
 
-        -- listens for CLEU only while a consumer is registered.
+        -- asks for the death lines only while a consumer is registered
+        -- (and only where trash kill counting runs: Core_Flavor).
         local function Rearm()
-            local want = KW.n > 0 and not _G.READYCHECK_IS_FOREVER   -- (no combat log on WoW Forever)
-                and RC:FeatureOn("kill_watch")
+            local want = KW.n > 0 and RC:FeatureOn("kill_watch")
             if want ~= KW.armed then
                 if want then
-                    kwFrame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+                    RC.CombatLog:On("killWatch", DEATH_SUBEVENTS, OnDeath)
                 else
-                    kwFrame:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+                    RC.CombatLog:Off("killWatch")
                 end
                 KW.armed = want
             end
@@ -307,11 +305,8 @@ local PotionFamily, eventFrame = _rrs.PotionFamily, _rrs.eventFrame
             end
         end
 
-        -- every CLEU event lands here; cheap subevent-type early-out
-        -- keeps this safe at combat-log frequency.
-        kwFrame:SetScript("OnEvent", function()
-            local _, sub, _, _, _, _, _, destGUID, destName = CombatLogGetCurrentEventInfo()
-            if not DEATH_SUBEVENTS[sub] then return end
+        -- only the death lines land here (RC.CombatLog hands out nothing else).
+        OnDeath = function(_, _, _, _, _, _, _, destGUID, destName)
             if not destName then return end
             if destGUID then
                 local now = GetTime()
@@ -347,7 +342,7 @@ local PotionFamily, eventFrame = _rrs.PotionFamily, _rrs.eventFrame
                     RC:DebugPrint("KillWatch: unmatched death '" .. destName .. "'", "route")
                 end
             end
-        end)
+        end
     end
 
     -- routes run on the game versions whose raids are listed (Core_Flavor)

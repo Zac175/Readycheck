@@ -963,7 +963,7 @@ local BASE, FLAT, CreateProfessionalFontString = _uif.BASE, _uif.FLAT, _uif.Crea
             if row.menu:IsShown() then row.menu:Hide() return end
             row.menu:ClearAllPoints()
             row.menu:SetPoint("TOPLEFT", row.pick, "BOTTOMLEFT", 0, -2)
-            row.menu:Show()
+            RC.UI:PopIn(row.menu, 0.12, true)
         end, RCL["Shows the sample as one of these."], e.spec.modesLabel or RCL["Show"])
         row.pick.isModePick = true
         row.pick.text:ClearAllPoints()

@@ -21,8 +21,6 @@ local WT = RC.WorldTools
 local RCC = RC.Compat or {}
 local GetSpellInfo = GetSpellInfo or RCC.GetSpellInfo
 
-WT._CompatCLEUInfo = (C_CombatLog and C_CombatLog.GetCurrentEventInfo) or CombatLogGetCurrentEventInfo
-
 ------------------------------------------------------------------------
 -- Table helpers
 ------------------------------------------------------------------------

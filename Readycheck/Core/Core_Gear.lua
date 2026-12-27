@@ -476,52 +476,89 @@ function RC:ProcessGearSwapQueue()
     local snapshot = self.gearSwapQueue
     self.gearSwapQueue = {}
 
-    -- Each queued swap fires 0.3s after the previous one instead of all
-    -- at once, spacing out the protected equip calls right after combat
-    -- ends rather than issuing a burst of them in the same frame.
-    local delay = 0
-    for _, queuedItem in ipairs(snapshot) do
-        local capturedItem = queuedItem
-        C_Timer.After(delay, function()
-            if InCombatLockdown() then
-                self:QueueGearSwap(capturedItem)
-                self:DebugPrint("ProcessGearSwapQueue: combat re-engaged, item re-queued", "gear")
-                return
-            end
-            if type(capturedItem) == "table" and capturedItem.display then
-                return
-            end
-            if type(capturedItem) == "string" then
-                local gs = self.gearSwapState
+    -- In order, each the moment the client has answered the moves it has
+    -- to wait for: a set waits for everything before it, an item only for
+    -- its own slots - picks for different slots go in the same frame.
+    -- (They were 0.3s apart by a timer, whatever the client was doing:
+    -- three picks made in a fight took 0.6s to go on after it.)
+    local function Run(capturedItem)
+        if type(capturedItem) == "table" and capturedItem.display then
+            return
+        end
+        if type(capturedItem) == "string" then
+            local gs = self.gearSwapState
+            -- An after-kill set went on as this fight ended (it may be on
+            -- and checked already: it no longer takes a fixed 0.6s). The
+            -- sets queued before it are that swap's business:
+            local handled = gs and gs._postSwapHandled
+            if handled and GetTime() - handled.at >= 5 then handled = nil end
 
-                if gs and gs._postSwapActiveSet
-                   and gs._postSwapActiveUntil and GetTime() < gs._postSwapActiveUntil
-                   and capturedItem ~= gs._postSwapActiveSet then
-                    self:DebugPrint("ProcessGearSwapQueue: skipped stale queued set '" .. capturedItem .. "' - post-combat swap to '" .. tostring(gs._postSwapActiveSet) .. "' is in flight", "gear")
+            -- another set from earlier in the fight is stale, and the
+            -- after-kill set itself (queued at the kill so it showed on
+            -- the buttons) is that swap's to put on, with the boss page's
+            -- own slots left out: a second copy put on behind it would go
+            -- over the boss page's after-kill trinkets once they are on.
+            -- Unless you picked the set yourself since the kill: the
+            -- after-kill swap leaves your slots alone, and your pick is
+            -- what puts them on. (A set you picked in the fight used to be
+            -- thrown away here whenever the boss had an after-kill set.)
+            if handled then
+                local GH = RC.GearHands
+                if not (GH and GH:PickedSetSince(capturedItem, gs._postSwapSince)) then
+                    self:DebugPrint("ProcessGearSwapQueue: skipped queued set '" .. capturedItem .. "' - the after-kill set '" .. tostring(handled.set) .. "' went on", "gear")
                     return
                 end
-
-                if gs and gs.postCombatSet and gs.postCombatSet ~= ""
-                   and capturedItem == gs.lastEquippedSet
-                   and capturedItem ~= gs.postCombatSet
-                   and self.IsEngagedBossAlive and not self:IsEngagedBossAlive() then
-                    self:DebugPrint("ProcessGearSwapQueue: skipped stale combat set '" .. capturedItem .. "' - boss dead with post-combat set '" .. tostring(gs.postCombatSet) .. "' armed", "gear")
-                    return
-                end
-
-                self:EquipGearSet(capturedItem)
-            elseif type(capturedItem) == "table" then
-                self:ExecuteQueuedItemSwap(capturedItem)
             end
-        end)
-        delay = delay + 0.3
+
+            if gs and gs.postCombatSet and gs.postCombatSet ~= ""
+               and capturedItem == gs.lastEquippedSet
+               and capturedItem ~= gs.postCombatSet
+               and self.IsEngagedBossAlive and not self:IsEngagedBossAlive() then
+                self:DebugPrint("ProcessGearSwapQueue: skipped stale combat set '" .. capturedItem .. "' - boss dead with post-combat set '" .. tostring(gs.postCombatSet) .. "' armed", "gear")
+                return
+            end
+
+            self:EquipGearSet(capturedItem)
+        elseif type(capturedItem) == "table" then
+            self:ExecuteQueuedItemSwap(capturedItem)
+        end
     end
 
-    C_Timer.After(delay + 0.5, function()
-        if self.GearManager and self.GearManager.UpdateQueueIndicators then
-            self.GearManager:UpdateQueueIndicators()
+    local function WaitsFor(entry)
+        if type(entry) ~= "table" then return nil end       -- a set: every slot
+        local list = {}
+        if entry.inventorySlot then list[#list + 1] = entry.inventorySlot end
+        if entry.fromSlot then list[#list + 1] = entry.fromSlot end
+        if entry.toSlot then list[#list + 1] = entry.toSlot end
+        return list
+    end
+
+    local i = 0
+    local function Next()
+        i = i + 1
+        local entry = snapshot[i]
+        if entry == nil then
+            if self.GearManager and self.GearManager.UpdateQueueIndicators then
+                self.GearManager:UpdateQueueIndicators()
+            end
+            return
         end
-    end)
+        if InCombatLockdown() then
+            for j = i, #snapshot do self:QueueGearSwap(snapshot[j]) end
+            self:DebugPrint("ProcessGearSwapQueue: combat re-engaged, the rest re-queued", "gear")
+            return
+        end
+        RC.Equip:WhenSettled(WaitsFor(entry), function()
+            if InCombatLockdown() then
+                for j = i, #snapshot do self:QueueGearSwap(snapshot[j]) end
+                return
+            end
+            Run(entry)
+            Next()
+        end)
+    end
+    -- (the frame after combat ends, as the first one always went)
+    C_Timer.After(0, Next)
 end
 
 function RC:ExecuteQueuedItemSwap(swapData)

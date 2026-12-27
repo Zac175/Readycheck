@@ -2568,7 +2568,30 @@ local _rrs = RC._rrs
 
         -- FULL SET. EquipGearSet detects combat lockdown itself and defers
         -- via QueueGearSwap, so the set lands the moment combat drops.
+        -- The step's own trinkets and slot items go over its set, so the
+        -- set leaves those slots out: it used to put its own piece there
+        -- first, for the step's item to take off again a second later (two
+        -- swaps, and the equip cooldown on a trinket for nothing). Only for
+        -- items this character carries - without one, the set's piece stays.
         if hasSet and RC.EquipGearSet then
+            local GM = RC.GearManager
+            if GM and GM.sets and GM.sets[gearSet] then
+                local own
+                local function Own(invSlot, itemId)
+                    if itemId and itemId ~= 0 and (not GH or GH:Owns(itemId)) then
+                        own = own or {}
+                        own[invSlot] = true
+                    end
+                end
+                Own(13, a.trinket1) Own(14, a.trinket2)
+                for invSlot, itemId in pairs(a.slots or {}) do Own(invSlot, itemId) end
+                if own then
+                    GM.queuedSetSlotExclusions = GM.queuedSetSlotExclusions or {}
+                    local ex = GM.queuedSetSlotExclusions[gearSet] or {}
+                    for invSlot in pairs(own) do ex[invSlot] = true end
+                    GM.queuedSetSlotExclusions[gearSet] = ex
+                end
+            end
             RC:EquipGearSet(gearSet)
         end
 
@@ -2616,7 +2639,6 @@ local _rrs = RC._rrs
                     boss = label,
                     src = "route",
                     isRoute = true,
-                    hasFullSet = hasSet and true or false,
                     since = GetTime(),
                 }
             end
@@ -2665,7 +2687,6 @@ local _rrs = RC._rrs
                     boss = label,
                     src = "route",
                     isRoute = true,
-                    hasFullSet = hasSet and true or false,
                     since = GetTime(),
                 }
             else

@@ -42,11 +42,14 @@ local function InitializeHotswap()
     -- is put back. A swap that fired by itself when combat ended gets
     -- HOLD_QUEUED: the player did not pick the moment and has to see it.
     local HOLD, HOLD_QUEUED = 3.0, 5.0
-    -- Queued swap timing after combat ends: first try, first try when the
-    -- boss gear-swap system has post-combat equips of its own in flight
-    -- (those land at 1.0-1.2s and would undo or be undone by this one),
+    -- Queued swap timing after combat ends. It goes on the frame after
+    -- combat ends, once the client has answered the moves already asked
+    -- for (a boss's after-kill gear starts in that same moment). It used
+    -- to wait a flat 0.3s, or 1.5s whenever a boss had gear, for swaps
+    -- that took a second to start. QUEUE_BOSS: how long at most a boss's
+    -- after-kill gear that has not started yet is waited for. Then the
     -- retry step, and how long to keep trying before letting it go.
-    local QUEUE_FIRST, QUEUE_FIRST_BOSS, QUEUE_RETRY, QUEUE_GIVE_UP = 0.3, 1.5, 0.3, 8
+    local QUEUE_BOSS, QUEUE_RETRY, QUEUE_GIVE_UP = 1.5, 0.3, 8
 
     HS.eventFrame = CreateFrame("Frame", "WRHotswapEventFrame")
     HS.eventFrame:SetScript("OnEvent", function(self, event, ...)
@@ -88,13 +91,11 @@ local function InitializeHotswap()
         local q = self.combatQueue
         if q and q.set == swapSet and q.spell == spellName then
             -- the same entry again: nothing to repaint or announce
-            q.boss = q.boss or BossGearActive()
             return
         end
         self:SetCombatQueue({
             set = swapSet, spell = spellName, usable = usableCheck,
             spellCheck = spellCheck, itemCheck = itemCheck,
-            boss = BossGearActive(),
         })
         RC:Print(RCL["%s swap queued - gear swaps when combat ends."]:format(swapSet))
     end
@@ -125,7 +126,8 @@ local function InitializeHotswap()
         q.run = (q.run or 0) + 1
         q.why = nil
         local run = q.run
-        local deadline = GetTime() + QUEUE_GIVE_UP
+        local started = GetTime()
+        local deadline = started + QUEUE_GIVE_UP
 
         local function attempt()
             if self.combatQueue ~= q or q.run ~= run then return end
@@ -136,6 +138,8 @@ local function InitializeHotswap()
             end
             local gearBusy = (RC.gearSwapQueue and #RC.gearSwapQueue > 0)
                 or (RC.GearManager and RC.GearManager._pendingUnequips ~= nil)
+                or RC.Equip:AnyInFlight()
+                or (BossGearActive() and GetTime() - started < QUEUE_BOSS)
             if gearBusy then
                 q.why = RCL["other gear swaps were still running"]
             else
@@ -158,7 +162,7 @@ local function InitializeHotswap()
             C_Timer.After(QUEUE_RETRY, attempt)
         end
 
-        C_Timer.After((q.boss or BossGearActive()) and QUEUE_FIRST_BOSS or QUEUE_FIRST, attempt)
+        C_Timer.After(0, function() RC.Equip:WhenSettled(nil, attempt) end)
     end
 
     function HS:QueueSpellHotswap(swapSet, spellName, usableCheck, spellCheck, itemCheck)
@@ -479,7 +483,7 @@ local function InitializeHotswap()
                     local originalSet = RC.GearManager.sets["HotswapRestore"]
                     RC.GearManager.sets["HotswapRestore"] = tempSet
 
-                    RC.GearManager:EquipSet("HotswapRestore", true)
+                    RC.GearManager:EquipSet("HotswapRestore")
 
                     if originalSet then
                         RC.GearManager.sets["HotswapRestore"] = originalSet
@@ -492,7 +496,7 @@ local function InitializeHotswap()
             end
 
             if not restored and setToRestore and RC.GearManager and RC.GearManager.sets and RC.GearManager.sets[setToRestore] then
-                RC.GearManager:EquipSet(setToRestore, true)
+                RC.GearManager:EquipSet(setToRestore)
                 RC:DebugPrint("Hotswap: Restored previous set: " .. setToRestore, "hotswap")
                 restored = true
             end

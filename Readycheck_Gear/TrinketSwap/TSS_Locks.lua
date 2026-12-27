@@ -384,12 +384,25 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         return self:SwapTrinket(loc.bag, loc.slot, inventorySlot, slotNumber, true, forceSeq, mode) and true or false
     end
 
+    -- slotTable.mode1 / mode2: a slot's own mode where the two differ (an
+    -- after-kill request that carries your own pick for one slot).
     function RC:EquipTrinketSet(slotTable, reason)
         if not slotTable then return end
         -- who is asking decides how firmly (see TrinketSwapVeto)
         local r = tostring(reason or "")
         local mode = slotTable.mode
             or ((r:find("^boss death") and "death") or ((r:find("^boss") or r:find("^engage")) and "boss") or "auto")
+        local mode1, mode2 = slotTable.mode1 or mode, slotTable.mode2 or mode
+        -- The second half of a two-step swap, the moment the first is
+        -- answered (it was 0.4s later by a timer, and put on once more
+        -- 0.5s after that; whoever asked checks the result and asks again).
+        local function Then(itemId, slotNumber, m)
+            RC.Equip:WhenSettled(INVENTORY_SLOTS, function()
+                if InCombatLockdown() then return end
+                RC:EquipTrinketById(itemId, slotNumber, true, true, m)
+                RC:DebugPrint("EquipTrinketSet (" .. (reason or "?") .. "): second slot asked for", "trinket")
+            end)
+        end
         if self.DiagLog then
             self:DiagLog("trinket", "asked (%s): slot 1 %s, slot 2 %s", r,
                 slotTable.slot1 and self:TrinketDiagName(slotTable.slot1) or "-",
@@ -413,41 +426,22 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
 
         if need1 and need2 and want2 == cur1 and want1 ~= cur2 then
             self:DebugPrint("EquipTrinketSet: cross-slot  -  equip slot1 first then slot2", "trinket")
-            self:EquipTrinketById(want1, 1, nil, true, mode)
-            C_Timer.After(0.4, function()
-                if not InCombatLockdown() then
-                    RC:EquipTrinketById(want2, 2, true, true, mode)
-                    RC:DebugPrint("EquipTrinketSet (" .. (reason or "?") .. "): cross-slot complete", "trinket")
-                    C_Timer.After(0.5, function()
-                        if not InCombatLockdown() then RC:EquipTrinketById(want2, 2, true, true, mode) end
-                    end)
-                end
-            end)
+            self:EquipTrinketById(want1, 1, nil, true, mode1)
+            Then(want2, 2, mode2)
             return
 
         elseif need1 and need2 and want1 == cur2 and want2 ~= cur1 then
             self:DebugPrint("EquipTrinketSet: cross-slot  -  equip slot2 first then slot1", "trinket")
-            self:EquipTrinketById(want2, 2, nil, true, mode)
-            C_Timer.After(0.4, function()
-                if not InCombatLockdown() then
-                    RC:EquipTrinketById(want1, 1, true, true, mode)
-                    RC:DebugPrint("EquipTrinketSet (" .. (reason or "?") .. "): cross-slot complete", "trinket")
-                    C_Timer.After(0.5, function()
-                        if not InCombatLockdown() then RC:EquipTrinketById(want1, 1, true, true, mode) end
-                    end)
-                end
-            end)
+            self:EquipTrinketById(want2, 2, nil, true, mode2)
+            Then(want1, 1, mode1)
             return
 
         elseif need1 and need2 and want1 == cur2 and want2 == cur1 then
+            -- (one move trades the two; the second ask finds it done, or
+            -- finishes it had the first been turned down)
             self:DebugPrint("EquipTrinketSet: full exchange  -  single slot-to-slot swap", "trinket")
-            self:EquipTrinketById(want1, 1, nil, true, mode)
-            C_Timer.After(0.4, function()
-                if not InCombatLockdown() then
-                    RC:EquipTrinketById(want2, 2, true, true, mode)
-                    RC:DebugPrint("EquipTrinketSet (" .. (reason or "?") .. "): full exchange complete", "trinket")
-                end
-            end)
+            self:EquipTrinketById(want1, 1, nil, true, mode1)
+            Then(want2, 2, mode2)
             return
         end
 
@@ -456,7 +450,9 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             local key    = SLOT_KEYS[slotNumber]
             local itemId = slotTable[key]
             if itemId and itemId ~= 0 then
-                if self:EquipTrinketById(itemId, slotNumber, nil, nil, mode) then
+                -- (your own pick is not held to the one-swap-a-second limit)
+                local m = slotNumber == 1 and mode1 or mode2
+                if self:EquipTrinketById(itemId, slotNumber, m == "pick" or nil, nil, m) then
                     equipped = equipped + 1
                 end
             end
@@ -490,6 +486,21 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
     -- trinkets this character carries are asked for, a slot you change
     -- yourself after the request is left to you (its retries included),
     -- and the slots are held for the swap while it runs (GearHands.lua).
+    --
+    -- WHEN IT GOES (2026-12-23). The moment the trinket slots are free: it
+    -- used to wait 0.3s, or a full second when a set went on with it, look
+    -- 0.6s after asking whether the trinkets were on, and look every 4s
+    -- whether a trinket buff had ended. It starts when the client has
+    -- answered whatever is on those slots (nothing, as a rule: a set going
+    -- on leaves a waiting request's slots out), looks the moment its own
+    -- moves are answered, and looks twice a second for the buff.
+    --
+    -- YOUR OWN PICK in the request (the trinket bar or /rc equip, in a
+    -- fight or out) goes on as you asked: it is not held back for the
+    -- trinket it replaces - a buff still running on it, or it being ready
+    -- while yours is cooling down. Those rules are for swaps you did not
+    -- ask for.
+    local BUFF_STEP, BUFF_WAIT = 0.5, 40
     function RC:RunPendingDeathTrinketSwap()
         if not RC.pendingDeathTrinketSwap then return end
         local dt = RC.pendingDeathTrinketSwap
@@ -537,6 +548,14 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
         local MAX_ATTEMPTS, RETRY_GAP = RC:GearSwapRetryCfg()
         local attempt = 0
 
+        -- the slot was your own pick: asked for in the same moment you
+        -- touched it (the trinket bar, a macro), or touched since
+        local function Yours(n)
+            local inv = INVENTORY_SLOTS[n]
+            local asked = (dt.at and dt.at[inv]) or dt.since or 0
+            return GH ~= nil and (GH:LastTouch(inv) or -1) >= asked
+        end
+
         local function Verify()
             local e13 = GetInventoryItemID and GetInventoryItemID("player", 13) or nil
             local e14 = GetInventoryItemID and GetInventoryItemID("player", 14) or nil
@@ -553,15 +572,12 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             for n = 1, 2 do
                 local id = dt["slot" .. n]
                 if id and id ~= 0 then
-                    local inv = INVENTORY_SLOTS[n]
-                    local asked = (dt.at and dt.at[inv]) or dt.since or 0
-                    local yours = GH and (GH:LastTouch(inv) or -1) >= asked
-                    RC:HoldTrinket(n, id, yours and "placed" or "kill")
+                    RC:HoldTrinket(n, id, Yours(n) and "placed" or "kill")
                 end
             end
         end
 
-        local deferred = 0
+        local waitingSince
         local function DoAttempt()
             attempt = attempt + 1
             if InCombatLockdown() then
@@ -595,30 +611,32 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             end
             -- a slot whose trinket has to stay (a buff still running, or a
             -- ready one for one still cooling down) is left as it is
-            -- a buff still running only delays it (checked again every 4s,
-            -- for up to 40s); a ready one for one still cooling down drops it
+            -- a buff still running only delays it (looked at twice a
+            -- second, for up to 40s); a ready one for one still cooling
+            -- down drops it. Your own pick is held back for neither.
             local wait = false
             for s = 1, 2 do
                 local want = dt["slot" .. s]
                 if want and want ~= 0 and GetInventoryItemID("player", INVENTORY_SLOTS[s]) ~= want
-                    and RC:TrinketKeepReason(s) == "buff" then
+                    and not Yours(s) and RC:TrinketKeepReason(s) == "buff" then
                     wait = true
                 end
             end
-            if wait and deferred < 10 then
-                deferred = deferred + 1
+            if wait and (not waitingSince or GetTime() - waitingSince < BUFF_WAIT) then
                 attempt = attempt - 1
-                if deferred == 1 then
+                if not waitingSince then
+                    waitingSince = GetTime()
                     RC:DebugPrint("Death trinket swap for " .. tostring(dt.boss) .. " waits for a trinket buff to end", "trinket")
                     if RC.DiagLog then RC:DiagLog("trinket", "after %s: waiting for a trinket buff to end", tostring(dt.boss)) end
                 end
-                C_Timer.After(4, DoAttempt)
+                C_Timer.After(BUFF_STEP, DoAttempt)
                 return
             end
             for s = 1, 2 do
                 local key = "slot" .. s
                 local want = dt[key]
-                if want and want ~= 0 and GetInventoryItemID("player", INVENTORY_SLOTS[s]) ~= want then
+                if want and want ~= 0 and not Yours(s)
+                   and GetInventoryItemID("player", INVENTORY_SLOTS[s]) ~= want then
                     local veto = RC:TrinketSwapVeto(s, want, "death")
                     if veto then
                         RC:DebugPrint("Death trinket swap: slot " .. s .. " kept - " .. veto, "trinket")
@@ -629,9 +647,11 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
                 end
             end
             if not (dt.slot1 and dt.slot1 ~= 0) and not (dt.slot2 and dt.slot2 ~= 0) then Done() return end
-            RC:EquipTrinketSet({ slot1 = dt.slot1, slot2 = dt.slot2 },
+            RC:EquipTrinketSet({ slot1 = dt.slot1, slot2 = dt.slot2,
+                    mode1 = Yours(1) and "pick" or nil, mode2 = Yours(2) and "pick" or nil },
                 "boss death: " .. (dt.boss or "?") .. " attempt " .. attempt)
-            C_Timer.After(0.6, function()
+            -- looked at when the client has answered (it was 0.6s later)
+            RC.Equip:WhenSettled(INVENTORY_SLOTS, function()
                 -- (a slot changed by you in the meantime is no longer asked for)
                 if not Trim(true) then Done() return end
                 local ok, e13, e14 = Verify()
@@ -656,8 +676,13 @@ WRF._tssInit[#WRF._tssInit + 1] = function()
             end)
         end
 
-        local startDelay = dt.hasFullSet and 1.0 or 0.3
-        C_Timer.After(startDelay, DoAttempt)
+        -- (it waits for the slots it puts on, not for the other one)
+        local mine = {}
+        for s = 1, 2 do
+            local want = dt[SLOT_KEYS[s]]
+            if want and want ~= 0 then mine[#mine + 1] = INVENTORY_SLOTS[s] end
+        end
+        RC.Equip:WhenSettled(mine, DoAttempt)
     end
 
     _tss.SLOT_KEYS = SLOT_KEYS

@@ -1022,7 +1022,7 @@ local BASE, C, FLAT, CreateProfessionalFontString, GetAccentGold, GetBorderNorma
                     if other.menu then other.menu:Hide() end
                     other.isOpen = false
                 end
-                menu:Show()
+                RC.UI:PopIn(menu, 0.12, true)       -- (the list fades in, in its place)
                 container.isOpen = true
                 RC.UI._openDropdown = container
                 if RC.UI._ddWatch then RC.UI._ddWatch:Cancel() end

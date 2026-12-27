@@ -661,25 +661,30 @@ WRF._chInit[#WRF._chInit + 1] = function()
 
             if btn.trinketData.bag and btn.trinketData.slot then
                 local td = btn.trinketData
-                local fromBag, fromSlot = td.bag, td.slot
-                local oldItemId = GetInventoryItemID("player", targetSlot)
-                -- read before the move: the bag slot is locked after it
-                local inLink = C_Container.GetContainerItemLink(fromBag, fromSlot)
-
-                -- the equip engine moves it (busy and lock checks, clean
-                -- cursor); still on the cursor means the client refused it
-                local ok, why = RC.Equip:BagToSlot(fromBag, fromSlot, targetSlot,
-                    { by = "trinketbar", method = "cursor", wantId = td.itemId })
-                local refused = not ok or why == "cursor"
-
-                if not refused then
-                    RC:PredictTrinketBarEquip(td, targetSlot, fromBag, fromSlot, oldItemId)
-                    -- the gear button for that slot shows it at once too
-                    local GM = RC.GearManager
-                    if GM and GM.PredictSlotItem then
-                        GM:PredictSlotItem(targetSlot, td.itemId, td.icon, inLink)
+                -- The equip engine moves it (busy and lock checks, clean
+                -- cursor); still on the cursor means the client refused it.
+                -- A slot the client has mid-move - an automatic swap going
+                -- on, your click before this one - is not a refusal: the
+                -- pick goes on the moment that move is answered. (It used
+                -- to be turned away by the lock and lost, with nothing said.)
+                RC.Equip:OrWhenFree(nil, function()
+                    local fromBag, fromSlot = RC.Equip:ResolveBagItem(td.bag, td.slot, td.itemId)
+                    if not fromBag then return false, "gone" end
+                    local oldItemId = GetInventoryItemID("player", targetSlot)
+                    -- read before the move: the bag slot is locked after it
+                    local inLink = C_Container.GetContainerItemLink(fromBag, fromSlot)
+                    local ok, why = RC.Equip:BagToSlot(fromBag, fromSlot, targetSlot,
+                        { by = "trinketbar", method = "cursor" })
+                    if ok and why ~= "cursor" then
+                        RC:PredictTrinketBarEquip(td, targetSlot, fromBag, fromSlot, oldItemId)
+                        -- the gear button for that slot shows it at once too
+                        local GM = RC.GearManager
+                        if GM and GM.PredictSlotItem then
+                            GM:PredictSlotItem(targetSlot, td.itemId, td.icon, inLink)
+                        end
                     end
-                end
+                    return ok, why
+                end)
 
                 -- Confirmation normally arrives as PLAYER_EQUIPMENT_CHANGED
                 -- (the frame's event handler). This is the net under it: a

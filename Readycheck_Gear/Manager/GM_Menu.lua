@@ -902,7 +902,7 @@ function GM:GetOrCreateMenuButton(index)
                     -- one queued unequip (it finds a free bag when it runs),
                     -- replacing any pick still waiting for this slot
                     RC:DropQueuedPicksForSlot(GM.currentMenuSlot)
-                    GM:SafeUnequipToSlot(GM.currentMenuSlot)
+                    GM:SafeUnequipToSlot(GM.currentMenuSlot, nil, nil, true)
                     GM:HideMenu()
                 elseif itemData and itemData.isEmpty then
                     local placed = false
@@ -911,7 +911,7 @@ function GM:GetOrCreateMenuButton(index)
                             for bagSlot = 1, C_Container.GetContainerNumSlots(bag) do
                                 local bagItemLink = C_Container.GetContainerItemLink(bag, bagSlot)
                                 if not bagItemLink then
-                                    placed = GM:SafeUnequipToSlot(GM.currentMenuSlot, bag, bagSlot)
+                                    placed = GM:SafeUnequipToSlot(GM.currentMenuSlot, bag, bagSlot, true)
                                     if placed then
                                         break
                                     end
@@ -940,7 +940,7 @@ function GM:GetOrCreateMenuButton(index)
                         if InCombatLockdown() then
                             RC:DropQueuedPicksForSlot(itemData.pairedSlot, targetSlot)
                         end
-                        GM:SafeSwapSlotToSlot(itemData.pairedSlot, targetSlot)
+                        GM:SafeSwapSlotToSlot(itemData.pairedSlot, targetSlot, true)
                     end
                     GM:HideMenu()
 
@@ -965,7 +965,7 @@ function GM:GetOrCreateMenuButton(index)
                     -- the trinket bar) still waiting for that slot
                     if RC.GearHands then RC.GearHands:PickSlots(targetSlot) end
                     if InCombatLockdown() then RC:DropQueuedPicksForSlot(targetSlot) end
-                    GM:SafeSwapBagToSlot(itemData.bag, itemData.slot, targetSlot, itemData.link)
+                    GM:SafeSwapBagToSlot(itemData.bag, itemData.slot, targetSlot, itemData.link, true)
                     GM:HideMenu()
 
                     C_Timer.After(0.1, function()

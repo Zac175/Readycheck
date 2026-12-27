@@ -1390,8 +1390,9 @@ RC.encounterAddPhases = {
         -- Readycheck's accent). Empty = every field at the framework's
         -- defaults (RC.UI.EDGE_GLOW_DEFAULTS: a pulsing edge glow, no halo).
         consumeRemindGlow = {},
-        -- Appearance > Motion: every Readycheck animation on/off and its speed.
-        motion = { enabled = true, speed = 1 },
+        -- Appearance > Motion: every Readycheck animation on/off and its speed;
+        -- rise = false: windows only fade as they open and close.
+        motion = { enabled = true, speed = 1, rise = true },
         -- Preview strip fold, background, height and chosen mode per page
         -- (window state). height: "small" | "tall"; nil = Normal.
         previewPane = { height = nil },

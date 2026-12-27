@@ -256,6 +256,7 @@ RC.SETTING_FIELD_LABELS = RC.SETTING_FIELD_LABELS or {
     -- Animations (Appearance > Motion) and the reminder popup's looks
     ["motion.enabled"]      = RCL["Play animations"],
     ["motion.speed"]        = RCL["Animation speed"],
+    ["motion.rise"]         = RCL["Windows rise into place"],
     ["reminderMotion.show"] = RCL["Reminder entrance details"],
     ["reminderMotion.hide"] = RCL["Reminder exit animation"],
     ["reminderText.font"]   = RCL["Reminder icon text font"],

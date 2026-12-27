@@ -5,8 +5,9 @@ local ipairs, type, tonumber = ipairs, type, tonumber
 
 ------------------------------------------------------------------------
 -- Readycheck - UI Framework Animations
--- One tween engine (Tween) driven by tracked C_Timer tickers, never
--- OnUpdate, and everything built on it:
+-- One tween engine (Tween) and everything built on it. Every running
+-- tween is stepped once per drawn frame by one driver (an OnUpdate that
+-- is shown only while something moves):
 --   RC.UI:FadeFrame / FadeIn / PopIn / PopOut   the window helpers
 --   RC.Motion                                   show / hide / highlight
 --                                               animations for any frame
@@ -26,8 +27,6 @@ local RC = _G.Readycheck
 if not RC then return end
 RC._uif = RC._uif or {}
 local _uif = RC._uif
-
-    local STEP = 0.016
 
     -- t in [0,1] -> eased progress; the overshooting curves pass 1.
     local EASE = {
@@ -89,11 +88,50 @@ local _uif = RC._uif
     ------------------------------------------------------------------
     -- The engine
     ------------------------------------------------------------------
-    local function NewTicker(name, fn)
-        if RC.Profiler and RC.Profiler.TrackTicker then
-            return RC.Profiler:TrackTicker(name, STEP, fn)
+    -- THE DRIVER (2026-12-20). One frame whose OnUpdate steps every
+    -- running tween once per drawn frame; it is hidden, and runs nothing,
+    -- while none is running. Before, each tween had a C_Timer ticker of
+    -- its own every 0.016 s whatever the frame rate: on a screen drawing
+    -- 144 frames a second a fade took a step on about every third frame,
+    -- unevenly, and looked it.
+    local tweens, tweenN = {}, 0        -- the running ones, in the order they began
+    local driver = CreateFrame("Frame", "ReadycheckMotionDriver")
+    driver:Hide()
+
+    -- (settle: a window's pop cancelled mid-flight puts the frame back on its anchors)
+    local function CancelTween(self)
+        self.dead = true
+        if self.settle then self.settle() end
+    end
+
+    local function Drive()
+        local now = GetTime()
+        -- (one begun by a step or an onDone here is at the end of the
+        -- list and takes its first step on the next frame)
+        for i = 1, tweenN do
+            local rec = tweens[i]
+            if not rec.dead then
+                local raw = math_min((now - rec.t0) / rec.dur, 1)
+                if raw >= 1 then
+                    rec.dead = true
+                    -- onDone may already have started the next tween here
+                    if rec.frame[rec.slot] == rec then rec.frame[rec.slot] = nil end
+                end
+                rec.apply(rec.ease(raw), raw)
+                if raw >= 1 and rec.onDone then rec.onDone() end
+            end
         end
-        return C_Timer.NewTicker(STEP, fn)
+        local keep = 0
+        for i = 1, tweenN do
+            local rec = tweens[i]
+            tweens[i] = nil
+            if not rec.dead then
+                keep = keep + 1
+                tweens[keep] = rec
+            end
+        end
+        tweenN = keep
+        if keep == 0 then driver:Hide() end
     end
 
     local function CancelSlot(frame, slot)
@@ -104,9 +142,10 @@ local _uif = RC._uif
         end
     end
 
-    -- apply(eased, raw) runs every tick and once at 1; onDone after the
-    -- last apply. Real time, not tick count, so a slow frame never
-    -- stretches a tween. dur <= 0 finishes on the spot.
+    -- apply(eased, raw) runs every frame and once at 1; onDone after the
+    -- last apply. Real time, not a count of steps, so a slow frame never
+    -- stretches a tween. dur <= 0 finishes on the spot. `name` is kept on
+    -- the record (what it is, for anyone reading the list).
     local function Tween(frame, slot, name, dur, easing, apply, onDone)
         CancelSlot(frame, slot)
         local ease = type(easing) == "function" and easing or GetEasingFunction(easing)
@@ -115,20 +154,19 @@ local _uif = RC._uif
             if onDone then onDone() end
             return nil
         end
-        local t0 = GetTime()
-        local ticker
-        ticker = NewTicker(name, function(self)
-            local raw = math_min((GetTime() - t0) / dur, 1)
-            if raw >= 1 then
-                self:Cancel()
-                -- onDone may already have started the next tween here
-                if frame[slot] == self or frame[slot] == ticker then frame[slot] = nil end
-            end
-            apply(ease(raw), raw)
-            if raw >= 1 and onDone then onDone() end
-        end)
-        frame[slot] = ticker
-        return ticker
+        local rec = { frame = frame, slot = slot, name = name, t0 = GetTime(), dur = dur, ease = ease,
+            apply = apply, onDone = onDone, Cancel = CancelTween }
+        tweenN = tweenN + 1
+        tweens[tweenN] = rec
+        frame[slot] = rec
+        if not driver._rcSet then
+            -- (set at first use: the profiler is loaded by then)
+            driver._rcSet = true
+            local P = RC.Profiler
+            driver:SetScript("OnUpdate", P and P.WrapHandler and P:WrapHandler("UIAnim:Driver", Drive) or Drive)
+        end
+        driver:Show()
+        return rec
     end
     _uif.Tween = Tween
 
@@ -162,32 +200,163 @@ local _uif = RC._uif
         self:FadeFrame(frame, 0, 1, duration or 0.2, "easeOutQuad", onComplete)
     end
 
-    -- Shows frame and fades alpha 0->1 (frame.popAnimation).
-    -- ALPHA ONLY, deliberately: a frame's anchor offsets are in its own
+    -- A WINDOW OPENING AND CLOSING (2026-12-21). Zac, shown another UI
+    -- frame by frame: "that looks so much better", "do the rest of it".
+    -- A window's fade was 0.15-0.22 s, over before the eye caught it. Now
+    -- it fades in over POP_IN_MIN while it rises POP_RISE into its place
+    -- and fades out over POP_OUT_MIN while it sinks POP_SINK (Appearance >
+    -- Motion, "Windows rise into place": off, the fade alone).
+    --   BY HAND. For one night the rise was drawn by an animation group's
+    -- Translation while the alpha was faded by hand: in the game the two
+    -- take turns (a frame under a playing group is drawn from what it was
+    -- when the group began) - a frame is animated by hand OR by a group,
+    -- never both. So the rise is the frame's own anchors, lifted and put
+    -- back EXACTLY when the pop ends, is replaced or is cancelled
+    -- (rec.settle - the two places that cancel frame.popAnimation by hand
+    -- get it too), and at the start of a fight (a window that holds secure
+    -- buttons cannot be placed once it has begun). And the frame is LET BE
+    -- the moment anything else places it - a caller that anchors it after
+    -- opening it, the player picking it up (StartMoving): the pop then
+    -- only fades.
+    --   NEVER SCALED, deliberately: a frame's anchor offsets are in its own
     -- scaled units, so scaling a window that is not dead centre drags it
     -- toward its anchor while it animates and re-rasterises its text each
     -- tick (the raid profile picker read as flashing). It also used to
     -- force SetScale(1), stomping a user-set scale.
-    function RC.UI:PopIn(frame, duration)
+    local POP_IN_MIN, POP_OUT_MIN = 0.3, 0.2        -- a window's pop is never shorter (s)
+    local POP_RISE, POP_SINK = 14, 8
+    local POP_FREE = { free = true }                -- (a plain pop: it only fades)
+
+    local function PopRises()
+        local m = RC.db and RC.db.motion
+        return not (type(m) == "table" and m.rise == false)
+    end
+    -- where the frame rests: its anchors as they are now
+    local function PopRest(frame)
+        if not PopRises() or (frame.IsProtected and frame:IsProtected() and InCombatLockdown and InCombatLockdown()) then
+            return POP_FREE
+        end
+        local st = { frame = frame, dy = 0 }
+        for i = 1, frame:GetNumPoints() do
+            local p, rel, rp, x, y = frame:GetPoint(i)
+            st[i] = { p, rel, rp, x or 0, y or 0 }
+        end
+        return st
+    end
+    -- the frame dy above its rest; let be for good once something else has placed it
+    local function PopLift(st, dy)
+        if st.free then return end
+        local f = st.frame
+        local moved = f:GetNumPoints() ~= #st
+        for i = 1, #st do
+            if moved then break end
+            local p, rel, rp, x, y = f:GetPoint(i)
+            local r = st[i]
+            moved = p ~= r[1] or rel ~= r[2] or rp ~= r[3]
+                or math_abs((x or 0) - r[4]) > 0.05 or math_abs((y or 0) - (r[5] + st.dy)) > 0.05
+        end
+        if moved then
+            st.free = true
+            return
+        end
+        if dy == st.dy then return end
+        for i = 1, #st do
+            local r = st[i]
+            f:SetPoint(r[1], r[2], r[3], r[4], r[5] + dy)
+        end
+        st.dy = dy
+    end
+    -- picked up mid-pop: the mouse has it from here
+    local function PopDragged(frame)
+        local rec = frame.popAnimation
+        if rec and rec.st and rec.st ~= POP_FREE then rec.st.free = true end
+    end
+    local function PopOwn(frame, rec, st)
+        if not rec or st == POP_FREE then return end
+        rec.st = st
+        rec.settle = function() PopLift(st, 0) end
+        if frame.StartMoving and not frame._rcPopDrag then
+            frame._rcPopDrag = true
+            hooksecurefunc(frame, "StartMoving", PopDragged)
+        end
+    end
+    -- a fight is starting: every window still rising or sinking is put on
+    -- its anchors while it still can be, and only fades from here
+    driver:RegisterEvent("PLAYER_REGEN_DISABLED")
+    driver:SetScript("OnEvent", function()
+        for i = 1, tweenN do
+            local st = tweens[i].st
+            if st and not tweens[i].dead then
+                PopLift(st, 0)
+                st.free = true
+            end
+        end
+    end)
+
+    -- Shows frame and fades it in (frame.popAnimation), rising into its
+    -- place. `plain` = the fade alone, at the duration given, however
+    -- short (a dropdown's list, a menu, the move mode's grid); otherwise
+    -- never shorter than POP_IN_MIN. One opened again while it was closing
+    -- comes back from where it is.
+    function RC.UI:PopIn(frame, duration, plain)
         if not frame then return end
-        frame:SetAlpha(0)
+        CancelSlot(frame, "popAnimation")
+        local from = frame:IsShown() and frame:GetAlpha() or 0
+        if from >= 1 then from = 0 end
+        frame:SetAlpha(from)
         frame:Show()
-        Tween(frame, "popAnimation", "UIAnim:PopIn", ScaledDuration(duration or 0.15), "easeOutCubic",
-            function(e) frame:SetAlpha(e) end,
-            function() frame:SetAlpha(1) end)
+        local d = duration or 0.15
+        if not plain then d = math_max(d, POP_IN_MIN) end
+        d = ScaledDuration(d)
+        if d <= 0 then
+            frame:SetAlpha(1)
+            return
+        end
+        local st = plain and POP_FREE or PopRest(frame)
+        local rise = POP_RISE * (1 - from)
+        PopLift(st, -rise)
+        PopOwn(frame, Tween(frame, "popAnimation", "UIAnim:PopIn", d, "easeOutCubic",
+            function(e)
+                frame:SetAlpha(from + (1 - from) * e)
+                PopLift(st, -rise * (1 - e))
+            end,
+            function() frame:SetAlpha(1) end), st)
     end
 
-    -- Inverse of PopIn: alpha 1->0, then hidden with alpha back at 1 so
-    -- it is ready to PopIn again.
+    -- Inverse of PopIn: fades out, sinking a little, then hidden on its
+    -- anchors with alpha back at 1 so it is ready to PopIn again.
     function RC.UI:PopOut(frame, duration, onComplete)
         if not frame then return end
-        Tween(frame, "popAnimation", "UIAnim:PopOut", ScaledDuration(duration or 0.1), "easeInOutQuad",
-            function(e) frame:SetAlpha(1 - e) end,
-            function()
-                frame:Hide()
-                frame:SetAlpha(1)
-                if onComplete then onComplete() end
-            end)
+        CancelSlot(frame, "popAnimation")
+        local from = frame:GetAlpha()
+        local st = PopRest(frame)
+        local function Gone()
+            PopLift(st, 0)
+            frame:Hide()
+            frame:SetAlpha(1)
+            if onComplete then onComplete() end
+        end
+        local d = ScaledDuration(math_max(duration or 0.1, POP_OUT_MIN))
+        if d <= 0 then
+            Gone()
+            return
+        end
+        PopOwn(frame, Tween(frame, "popAnimation", "UIAnim:PopOut", d, "easeInOutQuad",
+            function(e)
+                frame:SetAlpha(from * (1 - e))
+                PopLift(st, -POP_SINK * e)
+            end, Gone), st)
+    end
+
+    -- A clock for a caller's own animation: step(eased, raw) once per drawn
+    -- frame for `seconds` (as the Motion switch and speed make them; one
+    -- step at 1 and done when Motion is off), kept on frame[slot] - another
+    -- begun on the same slot replaces it. StopAnimate ends it where it is.
+    function RC.UI:Animate(frame, slot, seconds, easing, step, onDone)
+        return Tween(frame, slot, "UIAnim:Animate", ScaledDuration(seconds), easing, step, onDone)
+    end
+    function RC.UI:StopAnimate(frame, slot)
+        if frame then CancelSlot(frame, slot) end
     end
 
     -- Cancels every tween on frame (fade, pop, Motion - the last put back

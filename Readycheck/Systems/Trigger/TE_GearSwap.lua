@@ -298,6 +298,8 @@ local ABILITY_READY_TTL = 1.0
             self.gearSwapState._postSwapOverrideSlots = self:GetActiveOverrideSlots()
             local killAt = self.gearSwapState._killAt
             self.gearSwapState._postSwapSince = (killAt and GetTime() - killAt < 60) and killAt or GetTime()
+            -- (the copy of this set queued at the kill is this swap's: ProcessGearSwapQueue)
+            self.gearSwapState._postSwapHandled = { set = targetSet, at = GetTime() }
         end
         -- Left out as well, on every attempt (GearHands.lua): a slot you
         -- changed yourself since the kill, one a boss's or a route's swap is
@@ -358,7 +360,9 @@ local ABILITY_READY_TTL = 1.0
             end
         end
 
-        C_Timer.After(0.6, function()
+        -- looked at when the client has answered the set's moves (it was
+        -- 0.6s later, whatever the answers were doing)
+        RC.Equip:WhenSettled(nil, function()
             local ok, mismatches = Verify(targetSet)
             if ok then
                 if debugGearEnabled then self:DebugPrint(string.format(RCL["Post-combat gear swap verified (attempt %d): %s"], attempt, targetSet), "gear") end

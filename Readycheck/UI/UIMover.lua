@@ -2999,6 +2999,7 @@ local function InitializeUIMover()
         combatWatch:SetScript("OnEvent", function(_, event)
             if event == "PLAYER_REGEN_DISABLED" then
                 UM._inCombat = true
+                UM:ClosingEnd()     -- (boxes still fading away go before the fight begins)
                 UM:OnCombatStart()
             else
                 UM._inCombat = nil
@@ -3324,10 +3325,15 @@ local function InitializeUIMover()
         if self.grid._layoutSize ~= self.gridSize then
             LayoutGrid(self.grid)
         end
-        self.grid:Show()
+        -- (the grid comes up over a moment, once per showing; a grid just
+        -- made is shown already and has not come up yet)
+        if self._gridUp and self.grid:IsShown() then return end
+        self._gridUp = true
+        RC.UI:PopIn(self.grid, self._gridIn or 0.2, true)
     end
 
     function UM:HideGrid()
+        self._gridUp = nil
         if self.grid then
             self.grid:Hide()
         end
@@ -3522,7 +3528,7 @@ local function InitializeUIMover()
             w:Hide()
             return
         end
-        w:Show()
+        RC.UI:PopIn(w, 0.15)
         self:RefreshVisibilityList()
         self:RefreshTop()
     end
@@ -3892,7 +3898,11 @@ local function InitializeUIMover()
         else
             acts:SetPoint("TOP", anchor, "BOTTOM", 0, -out)
         end
-        acts:Show()
+        -- (up for a box it was not on: it fades in; a refill for the same
+        -- box leaves it as it is)
+        if acts:IsShown() and acts._rcFor == anchor then return end
+        acts._rcFor = anchor
+        RC.UI:PopIn(acts, 0.12, true)
     end
 
     -- ============================================================
@@ -4248,7 +4258,7 @@ local function InitializeUIMover()
         else
             bar:SetPoint("TOP", UIParent, "TOP", 0, -70)
         end
-        bar:Show()
+        if not bar:IsShown() then RC.UI:PopIn(bar, 0.12) end
     end
 
     -- ------------------------------------------------------------ layouts
@@ -4887,8 +4897,221 @@ local function InitializeUIMover()
 
     -- Moves are guarded per frame (see COMBAT): addon frames move freely
     -- in combat, secure ones (gear buttons, bars of secure buttons) wait.
+    -- ============================================================
+    -- THE OPENING AND THE CLOSING (2026-12-21)
+    -- Zac, of another UI's editor: "it has an annimation when opening edit
+    -- mode thats the kind of proffesional stuff i want added to my addons",
+    -- then a clip of it, measured frame by frame (facts; none of its art
+    -- or code is here): about 1.2 s, its parts overlapping - nothing just
+    -- appears. Edit Mode here used to put every box and the top bar up in
+    -- one frame and take them away in one.
+    --   OPENING, on one clock (UM.BEATS, seconds): the grid comes up, the
+    -- boxes fade in together, each to the alpha it rests at, and the top
+    -- bar comes down last. The first time since the UI loaded, Readycheck's
+    -- tick lands in the middle of the screen from twice its size with a
+    -- ring going out from it and the words Edit Mode rise in under it over
+    -- a line drawing out; then that fades away. Every later opening is the
+    -- short one: the same parts in half a second, no mark.
+    --   CLOSING: the boxes fade out while the bar goes back up and the grid
+    -- fades, a quarter of a second. Edit Mode itself is over the moment
+    -- ExitMoveMode runs; only hiding the boxes waits, and for that moment
+    -- a clear frame over the screen takes the mouse so a box on its way
+    -- out cannot be picked up. At once instead in a fight, when one
+    -- starts mid-fade or Edit Mode opens again (ClosingEnd), and with
+    -- Motion off.
+    --   All BY HAND (an alpha, a size, a place: UIF_Anim, by hand or by a
+    -- group, never both). The boxes take clicks from the first frame.
+    do
+        local MEDIA = "Interface\\AddOns\\Readycheck\\Media\\"
+        local MARK_SIZE, MARK_FROM, RING_TO, LINE, RISE = 64, 2.2, 2.6, 240, 14
+        UM.BEATS = {
+            full  = { grid = 0.8, boxes = { 0.35, 1.1 }, bar = { 0.85, 1.15 },
+                      mark = { 0.05, 0.45 }, ring = { 0.3, 0.95 }, title = { 0.4, 0.8 }, hold = 2.2, out = 0.5 },
+            short = { grid = 0.45, boxes = { 0.1, 0.5 }, bar = { 0.25, 0.5 } },
+            close = 0.25,
+        }
+        local stage             -- the mark and its words; it carries the clock
+        local shut              -- takes the mouse while the boxes fade away
+        local going             -- the boxes still fading away
+        local seen = false      -- the mark has played since the UI loaded
+        local function Span(t, a, b)
+            if t <= a then return 0 elseif t >= b then return 1 end
+            return (t - a) / (b - a)
+        end
+        local function Out3(p) return 1 - (1 - p) ^ 3 end
+        local function InOut(p) return p * p * (3 - 2 * p) end
+        -- the top bar y above where it sits (under ZacUI's own bar when that is up)
+        local function TopY(y)
+            local top = UM.top
+            if not top then return end
+            top:ClearAllPoints()
+            top:SetPoint("TOP", UIParent, "TOP", 0, (top._rcBaseY or 0) + y)
+        end
+        -- every box at k of the alpha it rests at
+        local function BoxesAlpha(k)
+            for _, data in pairs(UM.frames) do
+                local a = data.anchor
+                if a and a._rcRestA then a:SetAlpha(a._rcRestA * k) end
+            end
+        end
+        local function BoxesRest()
+            for _, data in pairs(UM.frames) do
+                local a = data.anchor
+                if a and a._rcRestA then
+                    a:SetAlpha(a._rcRestA)
+                    a._rcRestA = nil
+                end
+            end
+        end
+        local function Stage()
+            if stage then return stage end
+            stage = CreateFrame("Frame", "WR_UIMoverIntro", UIParent)
+            stage:SetFrameStrata("FULLSCREEN_DIALOG")
+            stage:SetSize(LINE + 40, MARK_SIZE + 90)
+            stage:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+            stage:EnableMouse(false)
+            local gold = RC:GetColor("ui", "accentGold")
+            stage.ring = stage:CreateTexture(nil, "BACKGROUND")
+            stage.ring:SetTexture(MEDIA .. "markRing")
+            stage.ring:SetBlendMode("ADD")
+            stage.ring:SetVertexColor(gold.r, gold.g, gold.b, 1)
+            stage.ring:SetPoint("CENTER", stage, "TOP", 0, -MARK_SIZE / 2)
+            stage.mark = stage:CreateTexture(nil, "ARTWORK")
+            stage.mark:SetTexture(MEDIA .. "Checkmark")
+            stage.mark:SetPoint("CENTER", stage, "TOP", 0, -MARK_SIZE / 2)
+            local head = GetColor("headerText")
+            stage.title = RC:CreateFontString(stage, "OVERLAY", nil, 28)
+            stage.title:SetText(RCL["Edit Mode"])
+            stage.title:SetTextColor(head.r, head.g, head.b, 1)
+            stage.line = stage:CreateTexture(nil, "ARTWORK")
+            stage.line:SetTexture(FLAT)
+            stage.line:SetVertexColor(gold.r, gold.g, gold.b, 1)
+            stage.line:SetHeight(2)
+            stage.line:SetPoint("TOP", stage.title, "BOTTOM", 0, -8)
+            local gray = RC:GetColor("text", "gray")
+            stage.sub = RC:CreateFontString(stage, "OVERLAY", nil, 11)
+            stage.sub:SetText(RCL["Drag a box, or click it for its actions.  Escape saves."])
+            stage.sub:SetTextColor(gray.r, gray.g, gray.b, 1)
+            stage.sub:SetPoint("TOP", stage.line, "BOTTOM", 0, -8)
+            stage:Hide()
+            return stage
+        end
+        -- everything where an opening leaves it
+        local function Rest()
+            BoxesRest()
+            TopY(0)
+            if stage then stage:Hide() end
+        end
+        -- which opening this one is; the grid's seconds come back
+        function UM:OpenPlan()
+            local mark = not seen and RC.Motion.Enabled()
+            self._openBeats, self._openMark = mark and UM.BEATS.full or UM.BEATS.short, mark
+            return self._openBeats.grid
+        end
+        function UM:PlayOpening()
+            local B, mark = self._openBeats, self._openMark
+            self._openBeats, self._openMark = nil, nil
+            if stage then RC.UI:StopAnimate(stage, "openAnim") end
+            if not B or not RC.Motion.Enabled() then
+                Rest()
+                return
+            end
+            Stage()
+            for _, data in pairs(self.frames) do
+                local a = data.anchor
+                if a and a:IsShown() then a._rcRestA = a:GetAlpha() end
+            end
+            if mark then seen = true end
+            stage:SetShown(mark)
+            local total = mark and (B.hold + B.out) or B.bar[2]
+            local function Pose(t)
+                BoxesAlpha(InOut(Span(t, B.boxes[1], B.boxes[2])))
+                TopY((TOP_H + HINT_H) * (1 - Out3(Span(t, B.bar[1], B.bar[2]))))
+                if not mark then return end
+                -- the tick: from MARK_FROM times its size down to its own, clear to whole
+                local m = Out3(Span(t, B.mark[1], B.mark[2]))
+                local size = MARK_SIZE * (MARK_FROM + (1 - MARK_FROM) * m)
+                stage.mark:SetSize(size, size)
+                stage.mark:SetAlpha(m)
+                -- the ring: out from it as it lands, up fast and away slowly
+                local r = Span(t, B.ring[1], B.ring[2])
+                local rs = MARK_SIZE * (1.2 + (RING_TO - 1.2) * Out3(r))
+                stage.ring:SetSize(rs, rs)
+                stage.ring:SetAlpha(0.7 * math.min(1, r * 6) * (1 - r))
+                -- the words rise in under it, their line drawing out
+                local w = Out3(Span(t, B.title[1], B.title[2]))
+                stage.title:ClearAllPoints()
+                stage.title:SetPoint("TOP", stage, "TOP", 0, -(MARK_SIZE + 12) - RISE * (1 - w))
+                stage.title:SetAlpha(w)
+                stage.line:SetWidth(math.max(1, LINE * w))
+                stage.line:SetAlpha(w)
+                stage.sub:SetAlpha(w)
+                -- and all of it goes
+                local o = Span(t, B.hold, B.hold + B.out)
+                stage:SetAlpha(1 - o * o)
+            end
+            Pose(0)
+            RC.UI:Animate(stage, "openAnim", total, "linear", function(_, raw) Pose(raw * total) end, Rest)
+        end
+        -- the boxes that were fading away are hidden, now
+        function UM:ClosingEnd()
+            if not going then return end
+            local list = going
+            going = nil
+            if stage then RC.UI:StopAnimate(stage, "openAnim") end
+            if shut then shut:Hide() end
+            for _, a in ipairs(list) do
+                a._rcRestA = nil
+                a:SetAlpha(1)
+                a:Hide()
+            end
+            if self.top then
+                self.top:Hide()
+                TopY(0)
+            end
+            self:HideGrid()
+            if self.grid then self.grid:SetAlpha(1) end
+        end
+        -- true: the boxes, the top bar and the grid are fading away (and are
+        -- hidden when they have); false: the caller hides them at once
+        function UM:PlayClosing()
+            self:ClosingEnd()
+            if stage then RC.UI:StopAnimate(stage, "openAnim") end
+            self._openBeats, self._openMark = nil, nil
+            Rest()
+            if not RC.Motion.Enabled() or (InCombatLockdown and InCombatLockdown()) then return false end
+            local list = {}
+            for _, data in pairs(self.frames) do
+                local a = data.anchor
+                if a and a:IsShown() then
+                    a._rcRestA = a:GetAlpha()
+                    list[#list + 1] = a
+                end
+            end
+            going = list
+            if not shut then
+                shut = CreateFrame("Frame", "WR_UIMoverShut", UIParent)
+                shut:SetFrameStrata("TOOLTIP")
+                shut:SetFrameLevel(3000)
+                shut:SetAllPoints(UIParent)
+                shut:EnableMouse(true)
+            end
+            shut:Show()
+            Stage():Hide()
+            local grid = self.grid
+            local gridFrom = grid and grid:IsShown() and grid:GetAlpha() or nil
+            RC.UI:Animate(stage, "openAnim", UM.BEATS.close, "easeOutQuad", function(e)
+                BoxesAlpha(1 - e)
+                TopY((TOP_H + HINT_H) * e)
+                if gridFrom then grid:SetAlpha(gridFrom * (1 - e)) end
+            end, function() UM:ClosingEnd() end)
+            return true
+        end
+    end
+
     function UM:EnterMoveMode()
         if self.isMoving then return end
+        self:ClosingEnd()       -- (boxes still fading away from the last pass go now)
         self.isMoving = true
         do
             local GM = RC.GearManager
@@ -4927,10 +5150,11 @@ local function InitializeUIMover()
         local other = _G.ZacUIEditModeTop
         top:ClearAllPoints()
         if other and other.IsShown and other:IsShown() then
-            top:SetPoint("TOP", UIParent, "TOP", 0, -((other:GetHeight() or TOP_H) + HINT_H))
+            top._rcBaseY = -((other:GetHeight() or TOP_H) + HINT_H)
         else
-            top:SetPoint("TOP", UIParent, "TOP", 0, 0)
+            top._rcBaseY = 0
         end
+        top:SetPoint("TOP", UIParent, "TOP", 0, top._rcBaseY)
         top:Show()
 
         for frameKey, data in pairs(self.frames) do
@@ -4965,12 +5189,16 @@ local function InitializeUIMover()
         end
         self:RefreshVisibilityList()
 
+        -- (the grid, the boxes and the top bar come up together: THE OPENING)
+        self._gridIn = self:OpenPlan()
         if self.showGrid then
             self:ShowGrid()
         end
+        self._gridIn = nil
         self:ApplyKeys()
         self:RefreshTop()
         self:PlaceActions()
+        self:PlayOpening()
     end
 
     -- LEAVING MOVE MODE LOCKS EVERYTHING IT MOVES. Some frames carry a
@@ -5045,7 +5273,6 @@ local function InitializeUIMover()
                 end
             end
         end
-        if self.top then self.top:Hide() end
         if self.acts then self.acts:Hide() end
         -- (nothing stays picked; the layouts list goes with the bar; a
         -- settings window opened from a box stays, on its own layer)
@@ -5059,22 +5286,27 @@ local function InitializeUIMover()
 
         self:DeactivatePreviews()
 
+        -- (the boxes, the top bar and the grid fade away: THE CLOSING)
+        local fading = self:PlayClosing()
         for frameKey, data in pairs(self.frames) do
             if data.anchor then
-                data.anchor:SetAlpha(1)
                 data.anchor._hiddenName = nil
                 if data.anchor.label then
                     data.anchor.label:SetText(data.displayName)
                 end
-                data.anchor:Hide()
+                if not fading then
+                    data.anchor:SetAlpha(1)
+                    data.anchor:Hide()
+                end
             end
         end
+        if not fading and self.top then self.top:Hide() end
 
         if self.controlPanel then
             self.controlPanel:Hide()
         end
 
-        self:HideGrid()
+        if not fading then self:HideGrid() end
 
         -- After the previews are gone, so each bar repaints from its real
         -- state. Guarded: an error here must not leave _exiting set, or

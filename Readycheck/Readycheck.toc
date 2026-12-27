@@ -1,8 +1,8 @@
 ## Interface: 11509, 20506, 16001
-## Title: |cffd6a640Readycheck|r |cff999999v5.0.26|r
+## Title: |cffd6a640Readycheck|r |cff999999v5.0.27|r
 ## Notes: The Complete Character Toolkit - reminders, consumables, gear, trinket swaps, TTK modeling and more
 ## Author: Zac
-## Version: 5.0.26
+## Version: 5.0.27
 ## IconTexture: Interface\AddOns\Readycheck\Media\Checkmark
 ## SavedVariables: ReadycheckDB, WarriorReminderDB
 ## X-Category: Combat
@@ -154,6 +154,9 @@ Systems\GearHands.lua
 # One shared read of the player's buffs and debuffs, re-read once after
 # each aura change, for every feature that used to scan them itself.
 Systems\AuraIndex.lua
+# One reader of the combat log: each line is read once and handed only to
+# the features that asked for that kind of line.
+Systems\CombatLog.lua
 Systems\SpecDetection.lua
 Systems\RaidData\RaidConfigs.lua
 # Each game version's raids (TBC; Forever's slot is empty for now) and
@@ -189,6 +192,7 @@ Systems\Sync\Mesh_Proto.lua
 Systems\Sync\Mesh_Inbound.lua
 Systems\Sync\Mesh_Remote.lua
 Systems\Sync\VersionCheck.lua
+Systems\Sync\RoleAnnounce.lua
 # Per-mob nameplate view distance (card renders on the Nameplates page)
 Systems\TargetRange.lua
 
