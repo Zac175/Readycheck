@@ -273,8 +273,8 @@ local function InitializeSetupWizard()
     local function ConsumeStore(make)
         local d = RC.db.consumeRemind
         if type(d) ~= "table" then
-            if not make then return (RC.defaults and RC.defaults.consumeRemind) or { enabled = true, onlyInBags = true } end
-            d = (RC.DeepCopy and RC.defaults and RC.defaults.consumeRemind and RC.DeepCopy(RC.defaults.consumeRemind)) or { enabled = true, onlyInBags = true }
+            if not make then return (RC.defaults and RC.defaults.consumeRemind) or { enabled = false, onlyInBags = true } end
+            d = (RC.DeepCopy and RC.defaults and RC.defaults.consumeRemind and RC.DeepCopy(RC.defaults.consumeRemind)) or { enabled = false, onlyInBags = true }
             RC.db.consumeRemind = d
         end
         return d

@@ -334,6 +334,15 @@ RC._pms = RC._pms or {}
         return true
     end
 
+    -- Raid consume reminders: "only while my world buffs are out" for this
+    -- settings table. A pick (true / false) is the pick; unset is the game
+    -- version's own: on for Classic Era, where raids are done with world
+    -- buffs, off for the others.
+    function RC:ConsumeRemindWorldBuffsOnly(d)
+        if type(d) == "table" and d.onlyWorldBuffs ~= nil then return d.onlyWorldBuffs == true end
+        return self:Flavor() == "era"
+    end
+
     function RC:AutoCleanupProfile(charKey)
     if self.db and self.db.raidRoute and self.db.raidRoute.reminderPos ~= nil then
         self.db.raidRoute.reminderPos = nil
@@ -367,8 +376,28 @@ RC._pms = RC._pms or {}
         -- Bump this and add a new "if profileVersion < N then ... end" block
         -- below for each one-time migration; each block sets
         -- profile.migrationVersion = CURRENT_MIGRATION_VERSION when it runs.
-        local CURRENT_MIGRATION_VERSION = 20
+        local CURRENT_MIGRATION_VERSION = 21
         local profileVersion = profile.migrationVersion or 0
+
+        -- Raid consume reminders, "only while my world buffs are out"
+        -- (2026-12-27, Zac: off by default, and turned on for Classic Era
+        -- it should be only with world buffs out). Unset now reads as the
+        -- game version's own (RC:ConsumeRemindWorldBuffsOnly). Reminders
+        -- that are ON keep showing exactly as they did: an unset option
+        -- is written down as off. Reminders that are off drop the "off"
+        -- that the old defaults filled in, so turning them on starts from
+        -- the game version's own.
+        if profileVersion < 21 then
+            local cr = profile.consumeRemind
+            if type(cr) == "table" then
+                if cr.enabled == true then
+                    if cr.onlyWorldBuffs == nil then cr.onlyWorldBuffs = false end
+                elseif cr.onlyWorldBuffs == false then
+                    cr.onlyWorldBuffs = nil
+                end
+            end
+            profile.migrationVersion = CURRENT_MIGRATION_VERSION
+        end
 
         -- The lighter windows (5.0.4): an old shipped surface shade saved
         -- on this character goes, so today's shows (DB_Raids:

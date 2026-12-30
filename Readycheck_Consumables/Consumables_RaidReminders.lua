@@ -19,7 +19,8 @@
 -- their own). Every icon wears the framework's edge glow
 -- (RC.UI:CreateEdgeGlow), styled by RC.db.consumeRemindGlow.
 --
--- An option shows them only while world buffs are out (onlyWorldBuffs).
+-- An option shows them only while world buffs are out (onlyWorldBuffs;
+-- unset is the game version's own: on for Classic Era, off elsewhere).
 --
 -- One half-second tracked ticker, out of everything outside a raid.
 -- Settings: RC.db.consumeRemind (Database defaults, this character's
@@ -70,9 +71,9 @@ local function IsMelee()
     return cls == "WARRIOR" or cls == "ROGUE"
 end
 
--- RC.db.consumeRemind: { enabled, onlyInBags } from Database defaults;
--- items (itemId / "mh" / "oh" -> true) seeded with this class's picks the
--- first time they are missing.
+-- RC.db.consumeRemind: { enabled, onlyInBags } from Database defaults
+-- (off until ticked); items (itemId / "mh" / "oh" -> true) seeded with
+-- this class's picks the first time they are missing.
 local function DB()
     local db = RC.db
     if type(db) ~= "table" then return nil end
@@ -80,7 +81,7 @@ local function DB()
     local d = db.consumeRemind
     if type(d) ~= "table" then
         d = (RC.DeepCopy and RC.defaults and RC.DeepCopy(RC.defaults.consumeRemind)) or nil
-        if type(d) ~= "table" then d = { enabled = true, onlyInBags = true } end
+        if type(d) ~= "table" then d = { enabled = false, onlyInBags = true } end
         db.consumeRemind = d
     end
     if type(d.items) ~= "table" then
@@ -107,7 +108,9 @@ CR.InBigRaid = InBigRaid
 
 -- "ONLY WHILE MY WORLD BUFFS ARE OUT" (d.onlyWorldBuffs; 2026-11-13, Zac):
 -- the reminders show only while a world buff is running on the player -
--- none on, or all of them stored in a Chronoboon, and nothing shows. The
+-- none on, or all of them stored in a Chronoboon, and nothing shows.
+-- Whether it is on is RC:ConsumeRemindWorldBuffsOnly(d): the pick, or
+-- unset the game version's own (Classic Era on; 2026-12-27, Zac). The
 -- world tools know which buffs those are (WT:WorldBuffsOut). Where they
 -- are not there - switched off, or a game version whose raids have no
 -- world buffs - the option does nothing and the reminders show as usual.
@@ -591,7 +594,7 @@ Tick = function()
     -- the readers live in Readycheck_Consumables (load on demand)
     if not (RC.HasConsumableBuff and RC.HasWeaponEnchant and RC.performanceCache) then return Hide() end
     if not InBigRaid() or UnitIsDeadOrGhost("player") then return Hide() end
-    if d.onlyWorldBuffs and not WorldBuffsOut() then return Hide() end
+    if RC:ConsumeRemindWorldBuffsOnly(d) and not WorldBuffsOut() then return Hide() end
     local list = Missing()
     if #list == 0 then return Hide() end
     local f = Build()
@@ -802,7 +805,7 @@ function RC:ShowSidebarConsumeRemind(frame, preserveScroll)
     -- (only where the game version has world buffs in its raids)
     if not RC.FeatureOn or RC:FeatureOn("world_tools") then
         cy = cy - 24
-        self.UI:CreateSettingCheckbox(gen, cy, RCL["Only while my world buffs are out"], d.onlyWorldBuffs == true, function(cb)
+        self.UI:CreateSettingCheckbox(gen, cy, RCL["Only while my world buffs are out"], RC:ConsumeRemindWorldBuffsOnly(d), function(cb)
             d.onlyWorldBuffs = cb:GetChecked() and true or false
             Save()
         end)

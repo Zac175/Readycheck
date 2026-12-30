@@ -68,6 +68,27 @@ local function InitializeChangelog()
 
     RC.Changelog.versions = {
         {
+            version = "5.0.28",
+            date = "2026-12-29",
+            title = "Quieter logins, and an ammo fix for gear sets",
+            sections = {
+                {
+                    type = "changed",
+                    items = {
+                        "The lines Readycheck prints at login show once after an install or an update, not at every login. After an update the line says what is new.",
+                        { "Raid consume reminders: \"Only while my world buffs are out\" starts ticked when you turn the reminders on. Reminders you already use are not changed.", only = "era" },
+                        { "Barrow Deeps: Umbrinoth is in the raid's boss list.", only = "forever" },
+                    },
+                },
+                {
+                    type = "fixed",
+                    items = {
+                        "Gear sets: changing to a set with a different kind of ammo gave an error, and the rest of the set did not go on.",
+                    },
+                },
+            },
+        },
+        {
             version = "5.0.27",
             date = "2026-12-26",
             title = "Faster gear swaps, and windows that fade in",

@@ -1376,12 +1376,15 @@ RC.encounterAddPhases = {
         -- Raid consume reminders (Consumables > Raid Consume Reminders,
         -- Readycheck_Consumables\Consumables_RaidReminders.lua): in a 40-man
         -- raid the ticked consumables you are not wearing show in the
-        -- reminders bar. enabled; onlyInBags = only ones you carry;
-        -- onlyWorldBuffs = only while a world buff is running on you (off
-        -- unless ticked). items (itemId / "mh" / "oh" -> true) has no
-        -- default here: it is seeded with the class's picks for this game
-        -- version on first use.
-        consumeRemind = { enabled = true, onlyInBags = true, onlyWorldBuffs = false },
+        -- reminders bar. enabled (off until ticked); onlyInBags = only ones
+        -- you carry. onlyWorldBuffs = only while a world buff is running on
+        -- you: it has no default here, because unset reads as the game
+        -- version's own (Classic Era: on, the others: off -
+        -- RC:ConsumeRemindWorldBuffsOnly), and a line here would be filled
+        -- into every profile. items (itemId / "mh" / "oh" -> true) has no
+        -- default here either: it is seeded with the class's picks for this
+        -- game version on first use.
+        consumeRemind = { enabled = false, onlyInBags = true },
         -- The glow on the raid consume reminder icons (RC.UI:CreateEdgeGlow):
         -- style "edge" | "pixel" | "autocast" | "border" | "none"; alpha =
         -- strength; size = how far it reaches; halo = the soft wide layer;

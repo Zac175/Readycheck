@@ -144,6 +144,38 @@ end
 -- one frame. Any config save triggered by that startup work in the first
 -- 8s is deferred to _startupDirty and flushed once as a single save
 -- instead of one write per system that finished initializing.
+-- True on the first login of this account on this version (and it is
+-- written down then): ReadycheckDB.account.loginLinesVersion. The second
+-- answer is the version it was written at before - nil on a first install.
+function RC:LoginLinesDue()
+    if type(ReadycheckDB) ~= "table" then return true end
+    if type(ReadycheckDB.account) ~= "table" then ReadycheckDB.account = {} end
+    local acct = ReadycheckDB.account
+    local from = acct.loginLinesVersion
+    if from == self.version then return false end
+    acct.loginLinesVersion = self.version
+    return true, (type(from) == "string" and from ~= "") and from or nil
+end
+
+-- THE LINE AFTER AN UPDATE (2026-12-27, Zac: "make the login messages
+-- smart or something with relevant info"). It says which version this
+-- was updated from and, when the changelog has an entry for this version
+-- on this game version, that entry's title and where the rest is. The
+-- changelog lives in Readycheck_Extras, which an update loads for the
+-- What's New popup anyway.
+function RC:PrintUpdateLine(from)
+    self:LoadExtras()
+    local CL = self.Changelog
+    local top = CL and type(CL.versions) == "table" and CL.versions[1] or nil
+    local line = self:BrandColorCode() .. "v" .. self.version .. "|r " .. string.format(RCL["(updated from %s)"], tostring(from))
+    if type(top) == "table" and top.version == self.version and type(top.title) == "string" and top.title ~= "" then
+        line = line .. ": " .. top.title .. ". " .. RCL["|cFF00FF00/rc changelog|r has the rest."]
+    else
+        line = line .. ". " .. RCL["Use |cFF00FF00/rc|r to open config"]
+    end
+    self:Print(line)
+end
+
 function RC:OnEnable()
     RC._startupPhase = true
     RC._startupDirty = false
@@ -166,10 +198,22 @@ function RC:OnEnable()
     self.db.enabled = true
     self:DebugPrint("FORCED ENABLED in OnEnable - db.enabled = " .. tostring(self.db.enabled), "config")
 
-    if self.isWarrior then
-        self:Print(self:BrandColorCode() .. "v" .. self.version .. RCL["|r loaded! Use |cFF00FF00/rc|r to open config"])
-    else
-        self:Print(self:BrandColorCode() .. "v" .. self.version .. RCL["|r Utility Mode loaded! Use |cFF00FF00/rc|r to open config"])
+    -- THE LOGIN LINES, ONCE PER VERSION (2026-12-27, Zac: "only show the
+    -- login messages on new versions installed then never again until the
+    -- next version"). The "loaded" line and the list of modules that are
+    -- off print on the first login after an install or an update, on any
+    -- character of the account, and stay out of the chat after that. What
+    -- asks for something (the /reload below, an error) still prints. After
+    -- an update the line says so, with what is new (RC:PrintUpdateLine).
+    local announce, from = self:LoginLinesDue()
+    if announce and from then
+        C_Timer.After(3, function() RC:PrintUpdateLine(from) end)
+    elseif announce then
+        if self.isWarrior then
+            self:Print(self:BrandColorCode() .. "v" .. self.version .. RCL["|r loaded! Use |cFF00FF00/rc|r to open config"])
+        else
+            self:Print(self:BrandColorCode() .. "v" .. self.version .. RCL["|r Utility Mode loaded! Use |cFF00FF00/rc|r to open config"])
+        end
     end
 
     do
@@ -194,7 +238,7 @@ function RC:OnEnable()
                 self:Print(self:BrandColorCode() .. RCL["New Readycheck modules were switched on for you."] .. "|r"
                     .. RCL[" Type /reload once to finish loading them."])
                 RC._companionsNeedReload = nil
-            elseif #missing > 0 then
+            elseif #missing > 0 and announce then
                 self:Print(RCL["|cFFFF4444Disabled:|r "] .. table.concat(missing, " | ")
                     .. RCL[" - enable in the AddOns list to restore."])
             end

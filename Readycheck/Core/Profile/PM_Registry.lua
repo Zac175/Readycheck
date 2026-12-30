@@ -1723,6 +1723,8 @@ RC.SETTING_FIELD_LABELS["consumeRemindGlow.lineSpeed"] = RCL["Consume reminder g
 
 -- Raid consume reminders: on/off, bags only, and the ticked items (one unit)
 RC.SETTING_OPAQUE_PATHS["consumeRemind.items"] = true
+-- (onlyWorldBuffs has no default and is unset until picked: still a row)
+RC.SETTING_FIELD_SOURCES["consumeRemind"] = Fields({ "onlyWorldBuffs" })
 RC.SETTING_FIELD_LABELS["consumeRemind.enabled"]    = RCL["Raid consume reminders on"]
 RC.SETTING_FIELD_LABELS["consumeRemind.onlyInBags"] = RCL["Raid consume reminders: only what is in my bags"]
 RC.SETTING_FIELD_LABELS["consumeRemind.onlyWorldBuffs"] = RCL["Raid consume reminders: only while my world buffs are out"]

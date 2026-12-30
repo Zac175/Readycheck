@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------
 -- Readycheck - Raid data for WoW Forever
 -- Forever's first three raids (open since 9 December 2026): the Barrow
--- Deeps (10 players, 8 bosses), Hyjal Summit (20 players, 13 bosses -
+-- Deeps (10 players, 8 bosses and a hidden ninth), Hyjal Summit (20 players, 13 bosses -
 -- Forever's own raid, not TBC's Battle for Mount Hyjal) and Onyxia's
 -- Lair (40 players). The same shape as RaidConfigsTBC.lua; with RAIDS
 -- filled, RC:ApplyRaidFlavor (RaidFlavor.lua) lists them and switches
@@ -10,8 +10,10 @@
 -- Where the numbers come from (2026-12-12): instance ids, encounter ids
 -- and boss creature ids are the ones the Forever boss mods players run
 -- are built on; boss names and order are from the first week's raid
--- guides. The last three Barrow Deeps bosses sit behind a locked door
--- and had not been killed yet, so they carry no creature ids. Trash is
+-- guides. The three Barrow Deeps bosses behind the locked door and the
+-- hidden one after them (Umbrinoth: optional, opened by resurrecting
+-- Sonya Darkhallow after her kill) were filled in on 2026-12-27, once
+-- they had been killed. Trash is
 -- not listed: no source names it yet (sections / packs stay empty).
 -- Icons are game icons every Classic client has.
 ------------------------------------------------------------------------
@@ -54,14 +56,16 @@ local RAIDS = {
         { name = "Khalith the Dreadspinner", encounterId = 3489, npcIds = { 259902 },
           members = { { "Broodweaver Arrax", 271308 } }, kind = "std" },
         { name = "Well of Sorrow", encounterId = 3483, npcIds = { 259866 }, kind = "burst",
-          notes = "A four minute race" },
+          notes = "A five minute race" },
         { name = "Amethrax", encounterId = 3484, npcIds = { 259907 }, kind = "std", tank = true },
-        { name = "Ravus and Darlissa", encounterId = 3485, npcIds = {}, kind = "std",
+        { name = "Ravus and Darlissa", encounterId = 3485, npcIds = { 259905, 259906 }, kind = "std",
           notes = "Behind the Vord'anaar door (needs the Brooch of the Wardens)" },
-        { name = "Del'lynar Songwood", encounterId = 3487, npcIds = {}, kind = "std",
+        { name = "Del'lynar Songwood", encounterId = 3487, npcIds = { 259911 }, kind = "std",
           notes = "Behind the Vord'anaar door (needs the Brooch of the Wardens)" },
-        { name = "Sonya Darkhallow", encounterId = 3490, npcIds = {}, kind = "final",
+        { name = "Sonya Darkhallow", encounterId = 3490, npcIds = { 259912 }, kind = "final",
           notes = "Behind the Vord'anaar door (needs the Brooch of the Wardens)" },
+        { name = "Umbrinoth", encounterId = 3488, npcIds = { 259913 }, kind = "std",
+          notes = "Hidden and optional: resurrect Sonya Darkhallow after her kill" },
       },
     },
     { name = "Hyjal Summit", code = "hyjalsummit", abbr = "Hyjal", label = "Hyjal Summit", size = 20,

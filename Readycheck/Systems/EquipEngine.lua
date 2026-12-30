@@ -301,14 +301,16 @@ function E:Unequip(invSlot, bag, slot, opts)
 end
 
 -- The client's own pick (EquipItemByName) for callers that only know an
--- item name, id or link.
+-- item name, id or link. The ammo slot (0) is not a slot the client takes
+-- as a destination ("Invalid inventory dstSlot", an error that would end
+-- the caller's whole pass): ammo equipped by name goes there by itself.
 function E:ByName(item, invSlot, opts)
     opts = opts or {}
     if not item or item == 0 then return false, "no item" end
     if InCombatLockdown() then return false, "combat" end
     if invSlot and SlotLocked(invSlot) then return false, "slot locked" end
     ClearCursor()
-    EquipItemByName(item, invSlot)
+    if invSlot == 0 then EquipItemByName(item) else EquipItemByName(item, invSlot) end
     local id = type(item) == "number" and item
         or (type(item) == "string" and tonumber(item:match("item:(%d+)"))) or nil
     if invSlot then Note(invSlot, opts.by, id, id ~= nil) end
